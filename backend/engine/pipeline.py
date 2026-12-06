@@ -42,6 +42,7 @@ class Engine:
         self.events_processed = 0
         self.latencies: deque[float] = deque(maxlen=500)
         self.ring_accounts: dict[str, set[str]] = defaultdict(set)
+        self.mt_rings_detected: set[str] = set()
         self.static_rings: set[str] = set()
         self.static_flagged: set[str] = set()
         self._last_prune = time.monotonic()
@@ -117,23 +118,30 @@ class Engine:
             return
         self._track_baseline(t)
         cycle_members: set[str] = set()
+        hold_now = False
         for acc in (t["from_account"], t["to_account"]):
-            f = await self._score_account(acc)
+            f, tier = await self._score_account(acc)
+            hold_now |= TIER_RANK[tier] >= TIER_RANK["HOLD"]
             if f and f["in_cycle"]:
                 cycle_members.update(f["cycle_path"])
         # a closed loop implicates every member, not just the two parties of the closing hop
         for acc in cycle_members - {t["from_account"], t["to_account"]}:
-            await self._score_account(acc)
+            _, tier = await self._score_account(acc)
+            hold_now |= TIER_RANK[tier] >= TIER_RANK["HOLD"]
+        # a ring counts as detected only if THIS ring's activity pushed a member to HOLD+ (not a stale peak)
+        if hold_now and t.get("ring_id"):
+            self.mt_rings_detected.add(t["ring_id"])
         self.latencies.append((time.perf_counter() - start) * 1000)
         self.events_processed += 1
         if time.monotonic() - self._last_prune > PRUNE_EVERY_S:
             self.graph.prune()
             self._last_prune = time.monotonic()
 
-    async def _score_account(self, acc: str) -> Optional[dict[str, Any]]:
+    async def _score_account(self, acc: str) -> tuple[Optional[dict[str, Any]], str]:
+        """Returns (features, CURRENT tier) for the account."""
         meta = self.graph.accounts.get(acc)
         if meta is None:
-            return None
+            return None, "NORMAL"
         f = extract(self.graph, acc)
         s = score(f)
         prev_score, prev_tier = meta.get("risk_score", 0), meta.get("tier", "NORMAL")
@@ -142,11 +150,11 @@ class Engine:
             if prev_tier == "NORMAL" and s["score"] != prev_score:
                 meta["risk_score"] = s["score"]
                 await db[ACCOUNTS].update_one({"account_id": acc}, {"$set": {"risk_score": s["score"]}})
-            return f
+            return f, s["tier"]
         if prev_tier != "NORMAL" and s["score"] < prev_score:
-            return f  # alerts keep the peak score of the incident
+            return f, s["tier"]  # alerts keep the peak score of the incident
         await self._upsert_alert(acc, meta, f, s)
-        return f
+        return f, s["tier"]
 
     async def _upsert_alert(self, acc: str, meta: dict[str, Any], f: dict[str, Any], s: dict[str, Any]) -> None:
         now = datetime.now(timezone.utc)
@@ -184,6 +192,7 @@ class Engine:
         auto_hold = holds and meta.get("status") == "active" and status not in MANUAL_FINAL
         if auto_hold:
             meta["status"] = "held"
+            meta["hold_until"] = hold_until
             actions.append(Action(alert_id=alert_id, account_id=acc, action="AUTO_HOLD", actor="auto",
                                   note=f"Outbound debits held for {HOLD_MINUTES} minutes; inbound credits unaffected.",
                                   at=now))
@@ -220,10 +229,7 @@ class Engine:
         accts = self.graph.accounts
         mules = {a for a, m in accts.items() if m.get("is_mule_truth")}
         mt_flagged = {a for a, m in accts.items() if m.get("tier", "NORMAL") != "NORMAL"}
-        mt_rings = sum(
-            1 for members in self.ring_accounts.values()
-            if any(TIER_RANK[accts.get(a, {}).get("tier", "NORMAL")] >= TIER_RANK["HOLD"] for a in members)
-        )
+        mt_rings = len(self.mt_rings_detected & set(self.ring_accounts))
         return {
             "muletrace": {
                 "rings_detected": mt_rings,
@@ -241,12 +247,29 @@ class Engine:
 engine = Engine()
 
 
+def _sender_blocked(acc: str, now: datetime) -> bool:
+    """Outbound debits from held (until hold_until) or frozen accounts are blocked; inbound is unaffected."""
+    m = engine.graph.accounts.get(acc)
+    if not m:
+        return False
+    if m.get("status") == "frozen":
+        return True
+    if m.get("status") == "held":
+        until = m.get("hold_until")
+        return until is None or until > now
+    return False
+
+
 async def ingest_transactions(txns: list[dict[str, Any]]) -> int:
     if not txns:
         return 0
+    now = datetime.now(timezone.utc)
     docs = [Transaction(**t).model_dump() for t in txns]
+    for d in docs:
+        if _sender_blocked(d["from_account"], now):
+            d["blocked"] = True
     await db[TRANSACTIONS].insert_many([dict(d) for d in docs])  # insert_many adds _id to its own copies
-    engine.enqueue(docs)
+    engine.enqueue([d for d in docs if not d["blocked"]])  # blocked money never moved: keep it out of the graph
     return len(docs)
 
 

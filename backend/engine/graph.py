@@ -31,6 +31,7 @@ class TxnGraph:
         self.accounts: dict[str, dict[str, Any]] = {}
         self.devices: dict[str, set[str]] = defaultdict(set)
         self.last_ts: dict[str, datetime] = {}
+        self.latest_ts: Optional[datetime] = None  # newest event anywhere in the graph
         self._order: deque = deque()
 
     # ---------- loading ----------
@@ -54,6 +55,8 @@ class TxnGraph:
         for a in (u, v):
             if a not in self.last_ts or ts > self.last_ts[a]:
                 self.last_ts[a] = ts
+        if self.latest_ts is None or ts > self.latest_ts:
+            self.latest_ts = ts
         if len(self._order) > MAX_EDGES:
             self.prune()
         return True
@@ -96,9 +99,12 @@ class TxnGraph:
 
         Returns {"path": [acc, ..., acc] (starting at account_id), "hops", "span_minutes"} or None.
         """
-        ref = self.last_ts.get(account_id)
-        if ref is None:
+        own = self.last_ts.get(account_id)
+        if own is None:
             return None
+        # window ends at the newest graph event, so a loop closed by a hop *after* this account's
+        # own last transaction is still visible to every intermediate member
+        ref = max(own, self.latest_ts or own)
         lo = ref - timedelta(minutes=window_minutes)
         deadline = time.perf_counter() + CYCLE_TIME_BUDGET_S
         best: Optional[tuple[tuple[int, float], list[dict[str, Any]]]] = None
