@@ -16,7 +16,8 @@ load_dotenv(ROOT_DIR / ".env")
 
 from db import client, ensure_indexes  # noqa: E402
 from models import HealthResponse  # noqa: E402
-from routers import data, simulate, stream as stream_router  # noqa: E402
+from engine.pipeline import engine  # noqa: E402
+from routers import alerts, data, metrics, simulate, stream as stream_router  # noqa: E402
 from simulator.generator import load_cache  # noqa: E402
 from simulator.seed import seed_if_empty  # noqa: E402
 from simulator.stream import stream  # noqa: E402
@@ -31,8 +32,10 @@ async def lifespan(app: FastAPI):
     if await seed_if_empty():
         logger.info("Seeded MuleTrace accounts + benign backfill")
     await load_cache()
+    await engine.start()  # loads last 24h into the graph, starts the single consumer task
     yield
     await stream.stop("server shutdown")
+    await engine.stop()
     app.state.index_task.cancel()
     with suppress(asyncio.CancelledError):
         await app.state.index_task
@@ -56,6 +59,8 @@ async def health():
 api_router.include_router(stream_router.router)
 api_router.include_router(simulate.router)
 api_router.include_router(data.router)
+api_router.include_router(alerts.router)
+api_router.include_router(metrics.router)
 
 app.include_router(api_router)
 

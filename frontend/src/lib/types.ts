@@ -49,8 +49,65 @@ export interface TransactionView extends Transaction {
 }
 
 export interface Subgraph {
-  nodes: Record<string, unknown>[];
-  edges: Record<string, unknown>[];
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+}
+
+export interface Reason {
+  text: string;
+  points: number;
+  signal: string;
+}
+
+export interface Signal {
+  key: string;
+  label: string;
+  points: number;
+}
+
+export interface Features {
+  inflow_15m: number;
+  outflow_15m: number;
+  pass_through_ratio: number;
+  dwell_minutes: number | null;
+  new_beneficiary_count_15m: number;
+  micro_split_count_15m: number;
+  fan_in_15m: number;
+  fan_out_15m: number;
+  in_cycle: boolean;
+  cycle_path: string[];
+  cycle_span_minutes: number | null;
+  shared_device_count: number;
+  is_dormant: boolean;
+  dormant_days: number;
+  is_new: boolean;
+  account_age_days: number;
+  kyc_level: "full" | "minimal";
+  account_type: AccountType;
+  pass_through_span_minutes: number | null;
+  fan_in_span_minutes: number;
+  inbound_count_15m: number;
+  outbound_count_15m: number;
+}
+
+export interface GraphNode {
+  id: string;
+  name: string;
+  account_type: AccountType | null;
+  tier: Tier;
+  score: number;
+  status: "active" | "held" | "frozen";
+  is_focus: boolean;
+  device_id: string | null;
+}
+
+export interface GraphEdge {
+  source: string;
+  target: string;
+  amount: number;
+  timestamp: string;
+  txn_id: string;
+  source_type: TxnSource;
 }
 
 export interface Alert {
@@ -59,8 +116,9 @@ export interface Alert {
   score: number;
   tier: Tier;
   patterns: string[];
-  reasons: string[];
+  reasons: Reason[];
   summary: string;
+  features: Features;
   subgraph: Subgraph;
   status: AlertStatus;
   hold_until: string | null;
@@ -104,6 +162,44 @@ export interface ResetResult {
   transactions_deleted: number;
   accounts_reset: number;
   stream_stopped: boolean;
+  graph_edges: number;
+}
+
+export interface AlertView extends Alert {
+  holder_name: string | null;
+  upi_id: string | null;
+  account_type: AccountType | null;
+  actions: Action[];
+}
+
+export interface FeatureReport {
+  account_id: string;
+  features: Features;
+  score: number;
+  tier: Tier;
+  patterns: string[];
+  signals: Signal[];
+  reasons: Reason[];
+  summary: string;
+}
+
+export interface ComparisonEntry {
+  rings_detected: number;
+  mule_accounts_flagged: number;
+  false_positives: number;
+}
+
+export interface Metrics {
+  events_processed: number;
+  avg_latency_ms: number;
+  p95_latency_ms: number;
+  queue_depth: number;
+  graph_edges: number;
+  alerts_by_tier: Record<"MONITOR" | "HOLD" | "ESCALATE", number>;
+  open_alerts: number;
+  rings_simulated: number;
+  money_protected: number;
+  comparison: { muletrace: ComparisonEntry; static_rule: ComparisonEntry };
 }
 
 export interface AccountDetail {

@@ -27,6 +27,8 @@ INDEXES.update(
         ALERTS: [
             IndexModel([("account_id", ASCENDING)], name="account_id", unique=True),
             IndexModel([("status", ASCENDING), ("score", DESCENDING)], name="status_score"),
+            IndexModel([("score", DESCENDING), ("updated_at", DESCENDING)], name="score_updated"),
+            IndexModel([("alert_id", ASCENDING)], name="alert_id", unique=True),
         ],
         ACTIONS: [IndexModel([("alert_id", ASCENDING), ("at", DESCENDING)], name="alert_at")],
     }

@@ -71,14 +71,27 @@ class Subgraph(BaseModel):
     edges: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class Reason(BaseModel):
+    text: str
+    points: int
+    signal: str
+
+
+class Signal(BaseModel):
+    key: str
+    label: str
+    points: int
+
+
 class Alert(BaseModel):
     alert_id: str = Field(default_factory=lambda: "ALT-" + uuid.uuid4().hex[:10].upper())
     account_id: str
     score: int
     tier: Tier
     patterns: list[str] = Field(default_factory=list)
-    reasons: list[str] = Field(default_factory=list)
+    reasons: list[Reason] = Field(default_factory=list)
     summary: str = ""
+    features: dict[str, Any] = Field(default_factory=dict)
     subgraph: Subgraph = Field(default_factory=Subgraph)
     status: AlertStatus = "OPEN"
     hold_until: Optional[datetime] = None
@@ -123,6 +136,49 @@ class ResetResult(BaseModel):
     transactions_deleted: int
     accounts_reset: int
     stream_stopped: bool
+    graph_edges: int
+
+
+class AlertView(Alert):
+    holder_name: Optional[str] = None
+    upi_id: Optional[str] = None
+    account_type: Optional[AccountType] = None
+    actions: list[Action] = Field(default_factory=list)
+
+
+class FeatureReport(BaseModel):
+    account_id: str
+    features: dict[str, Any]
+    score: int
+    tier: Tier
+    patterns: list[str]
+    signals: list[Signal]
+    reasons: list[Reason]
+    summary: str
+
+
+class ComparisonEntry(BaseModel):
+    rings_detected: int
+    mule_accounts_flagged: int
+    false_positives: int
+
+
+class Comparison(BaseModel):
+    muletrace: ComparisonEntry
+    static_rule: ComparisonEntry
+
+
+class Metrics(BaseModel):
+    events_processed: int
+    avg_latency_ms: float
+    p95_latency_ms: float
+    queue_depth: int
+    graph_edges: int
+    alerts_by_tier: dict[str, int]
+    open_alerts: int
+    rings_simulated: int
+    money_protected: float
+    comparison: Comparison
 
 
 class AccountDetail(BaseModel):
