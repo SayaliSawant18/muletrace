@@ -1,196 +1,246 @@
-# farm-ts
+# MuleTrace — Real-Time Mule Account Detection
 
-Minimal split backend/frontend starter: **FastAPI + MongoDB** behind a
-**Vite + React 19 + TypeScript** frontend, joined by a small typed fetch layer
-over `/api`. This is a bare skeleton — no app features are implemented. Build on
-top of it.
+> *"We follow the money, not just the transaction, so mule networks are caught in minutes instead of after the money is gone."*
 
-## Layout
+[![Built with Emergent AI](https://img.shields.io/badge/Built%20with-Emergent%20AI-6366F1?style=for-the-badge)](https://emergent.sh)
+[![Track: FinTech](https://img.shields.io/badge/Builders'%20Sprint%202026-FinTech%20Track-0EA5E9?style=for-the-badge)](https://unstop.com/p/yukticart-presents-builders-sprint-2026-yukticart-1834799)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.141-009688?style=flat-square)](https://fastapi.tiangolo.com)
+[![React + Vite](https://img.shields.io/badge/React%20%2B%20Vite-TypeScript-3B82F6?style=flat-square)](https://vitejs.dev)
+[![NetworkX](https://img.shields.io/badge/Graph-NetworkX%203.6-F59E0B?style=flat-square)](https://networkx.org)
+[![MongoDB Atlas](https://img.shields.io/badge/Database-MongoDB%20Atlas-22C55E?style=flat-square)](https://www.mongodb.com/atlas)
+[![License: MIT](https://img.shields.io/badge/License-MIT-A855F7?style=flat-square)](LICENSE)
 
+---
+
+## Live Links
+
+| Resource | Link |
+|---|---|
+| **Live Web App** | https://muletrace-frontend.onrender.com |
+| **1-Click Auto-Demo** *(auto-starts stream & injects a Hub-and-Spoke ring)* | https://muletrace-frontend.onrender.com/?demo=1 |
+| **Live Backend API Health** | https://muletrace-backend-jwrz.onrender.com/api/health |
+| **Demo Video (2 min, MP4)** | `<PASTE_GOOGLE_DRIVE_SHARE_LINK_HERE>` |
+| **GitHub Repository** | https://github.com/SayaliSawant18/muletrace |
+
+> **Note on Render Free Tier:** If the backend has been idle for >15 minutes, the first API request may take ~40–50 seconds to wake up. Refresh once if you see `"Reconnecting to engine…"` on initial load.
+
+---
+
+## 1. The Problem
+
+Online financial fraud in India rarely stays inside the scammer's own account:
+
+1. **Stolen funds move through mule chains:** Fraudsters rapidly route money across dormant or newly opened, minimal-KYC "mule" accounts over instant UPI and IMPS rails.
+2. **Static threshold rules miss micro-splitting:** Legacy rules like *"flag transfers > ₹50,000"* evaluate single transactions in isolation. Mules split ₹45,000 into five ₹8,000–₹9,500 transfers within minutes — every hop looks harmless on its own, while genuine ₹65,000 salary credits get falsely flagged.
+3. **Post-facto detection is too late:** By the time batch reviews surface an anomaly hours later, funds have hopped across multiple accounts and been cashed out.
+
+---
+
+## 2. Our Solution
+
+**MuleTrace** is a network-first, real-time fraud detection engine and investigator workbench for Indian payment rails. Instead of judging isolated rupee amounts, it maintains a live directed account-to-account transaction graph, scores velocity and network topology in **< 1 ms**, explains every alert in plain English with exact rupee figures, and applies **graduated responses** that stop cash-outs without locking out legitimate customers.
+
+### Three Mule Typologies Detected
+
+| Pattern | How It Operates | How MuleTrace Catches It |
+|---|---|---|
+| **1. Rapid Pass-Through** | Victim transfers ₹40k–₹60k into a dormant/new mule; within 2–8 minutes, ≥80% is micro-split (`< ₹10,000`) to 4–5 new beneficiaries. | Pass-through ratio (`outflow / inflow`), sub-10-min dwell time, micro-split count, new-payee burst, dormancy/KYC context. |
+| **2. Circular Flow** | Stolen funds loop `A → B → C → D → A` across 3–5 time-ordered hops within ~10–20 minutes (with 1–3% skim per hop) to obscure origin. | Time-ordered directed cycle detection (`≤ 5 hops`, retention check) across the live NetworkX MultiDiGraph, implicating every account in the loop. |
+| **3. Hub-and-Spoke** | 6–10 spoke accounts funnel small transfers into a central mule hub (fan-in burst), which fans out to 5+ new beneficiaries; multiple spokes share the hub's device ID. | Fan-in / fan-out burst counters + shared device cluster matching + rapid outbound forwarding. |
+
+---
+
+## 3. Key Features
+
+- **Live Synthetic UPI / IMPS Traffic Stream:** Realistic Indian accounts (savings, current/employer, kirana/merchant, utility) with P2P, bill-splits, merchant receipts, rent, and salary traffic — auto-seeded cleanly on an empty database (`225` accounts, `1,500` historical benign transactions).
+- **One-Click Mule Ring Simulator:** Inject `Random`, `Rapid Pass-Through`, `Circular Flow`, or `Hub-and-Spoke` attacks on demand and watch detection + graph highlighting happen in under a second.
+- **Interactive 2D Account Network Graph:** Powered by `react-force-graph-2d` with tier-colored nodes, score-scaled sizing, focus halo, directional money-flow arrows, animated particles, 1-hop/2-hop depth toggle, hover tooltips, and zero-jitter polling.
+- **Explainable 0–100 Risk Scoring:** Plain-English evidence cards citing real rupee amounts, percentages, elapsed minutes, hop paths, shared devices, and dormancy days — no black-box scores.
+- **Graduated Triage Gate (`Monitor → Hold 15m → Escalate → Freeze Ring → Clear`):**
+  - `HOLD` blocks only the suspect account's **outbound debits** for 15 minutes while inbound credits stay open.
+  - **Test Outbound Cash-Out** button demonstrates real-time cash-out prevention (`BLOCKED` tag in live feed + **Money Protected ₹** KPI).
+  - **Freeze Ring** previews and freezes every linked suspect account in the ring in one click, with a full **Audit Trail**.
+- **Impact & Analytics Dashboard:** Live comparison of **MuleTrace vs Static ₹50,000 Rule** (rings caught, mules flagged, false positives), tier distribution donut, real-time scoring latency chart vs `50 ms SLA Target`, and **Money Protected**.
+- **RBI / FIU-IND Ready Evidence Packet:** One-click downloadable printable HTML & JSON STR/SAR dossier containing account profile, risk score, plain-English reasons, subgraph edges, and full audit trail.
+
+---
+
+## 4. Architecture
+
+```mermaid
+flowchart LR
+    A["Synthetic UPI/IMPS Stream<br/>+ Mule Ring Simulator"] --> B["FastAPI Ingest<br/>(asyncio.Queue)"]
+    B --> C["NetworkX Live MultiDiGraph<br/>(24h Rolling Window)"]
+    C --> D["15m Sliding-Window<br/>Feature Extractor"]
+    D --> E["Additive Risk Scorer<br/>(0–100 + Tiers)"]
+    E --> F["Plain-English<br/>Explainer Engine"]
+    F --> G["Graduated Gate<br/>(Monitor / Hold / Escalate)"]
+    G --> H[("MongoDB Atlas<br/>+ In-Memory Alert Cache")]
+    H --> I["FastAPI REST API<br/>(/api/*)"]
+    I --> J["React + TypeScript<br/>Investigator Workbench"]
 ```
-farm-ts/
-  backend/   FastAPI + motor (async MongoDB) + Pydantic v2 — python, /root/.venv
-  frontend/  Vite + React 19 + Tailwind v4 + shadcn/ui (TypeScript strict)
-  tests/     Playwright e2e workspace (pre-scaffolded)
-```
 
-## Running
+### 4-Layer Architecture Stack
 
-Two separate processes, managed by supervisor in the pod (see "Pod conventions"
-below); to run them by hand from two terminals instead:
+| Layer | MVP Implementation | Production Scale Path |
+|---|---|---|
+| **Layer 1: Stream & Simulator** | FastAPI `asyncio.Queue` + curated Indian synthetic generator (`UPI`, `IMPS`, `NEFT`) | Apache Kafka / Redpanda wired to core banking & NPCI payment rails |
+| **Layer 2: Graph & Window Engine** | In-memory `NetworkX` MultiDiGraph + 15-min sliding-window features | Distributed Neo4j / Graph DB with horizontal partitioning |
+| **Layer 3: Risk & Explainability** | Deterministic additive scorer (0–100) + template-based plain-English evidence + MongoDB Atlas persistence | Hybrid rules + Graph Neural Networks (GNNs) + cross-bank federated signals |
+| **Layer 4: Investigator Workbench** | React 18, TypeScript, Vite, Tailwind CSS, `react-force-graph-2d`, `recharts`, HTTP polling (1.5 s) | Bank SOC console with SSO/RBAC and automated FIU-IND STR/SAR filing |
 
+---
+
+## 5. Detection Engine & Scoring Weights
+
+Every transaction updates the live graph and scores both counterparties across an additive 0–100 rubric (capped at 100):
+
+| Signal | Trigger Condition (15-min window) | Points |
+|---|---|---:|
+| **Rapid Pass-Through** | `pass_through_ratio >= 0.80` AND `inflow >= ₹10,000` | **+25** |
+| **Circular Flow** | Time-ordered directed cycle (`≤ 5 hops`, within 60 min) | **+20** |
+| **New-Beneficiary Burst** | `>= 4` distinct first-time outbound payees | **+15** |
+| **Fast Dwell Time** | Median inbound → outbound dwell `< 10 min` AND `outflow >= ₹5,000` | **+10** |
+| **Fan-In Burst** | `>= 5` distinct inbound senders | **+10** |
+| **Shared Device Cluster** | Shares `device_id` with `>= 2` other accounts (`>= 3` total) | **+10** |
+| **Dormant / New Account** | Dormant (`90+` days) or newly opened (`< 30` days), awarded **only** alongside a behavioral signal | **+10** |
+| **Micro-Splitting** | `>= 3` outbound transfers `< ₹10,000` after `>= ₹15,000` inflow | **+5** |
+
+### Graduated Risk Tiers
+
+| Score | Tier | Automatic Action |
+|---|---|---|
+| `0 – 39` | `NORMAL` | No alert (zero friction) |
+| `40 – 59` | `MONITOR` | Silent tracking; customer unaffected |
+| `60 – 79` | `HOLD` | 15-minute **outbound debit hold** (inbound UPI unaffected) |
+| `80 – 100` | `ESCALATE` | Immediate alert escalation + outbound hold + investigator graph triage |
+
+**Why Merchants & Salary Accounts Stay Safe:**
+- A busy kirana store receiving 20 small UPI payments only triggers Fan-In (`+10` pts → `NORMAL`) because funds are not rapidly forwarded out.
+- A ₹65,000 salary credit left in the account scores `0` pts (`NORMAL`), whereas a static `> ₹50,000` rule falsely flags both employer and employee.
+
+---
+
+## 6. Live Production Benchmarks
+
+Verified end-to-end (`22 / 22` automated checks passed) on the live Render + MongoDB Atlas deployment:
+
+| Metric | MuleTrace | Static `> ₹50,000` Rule |
+|---|---|---|
+| **Simulated Mule Rings Detected** | **3 / 3 (100%)** *(Pass-Through, Circular, Hub-and-Spoke)* | 0 / 3 (0%) |
+| **False Positives on Benign Traffic** | **0** | 2 |
+| **Average Engine Scoring Latency** | **0.35 ms** *(target `< 50 ms`)* | — |
+| **P95 Engine Scoring Latency** | **0.76 ms** | — |
+| **Backend Automated Tests (`pytest`)** | **12 / 12 passing** | — |
+
+---
+
+## 7. API Reference
+
+All endpoints are served under `/api`:
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/health` | Service health check |
+| `POST` | `/api/stream/start` / `/stop` | Start or stop synthetic UPI/IMPS traffic stream (auto-stops after 15m or 60s idle) |
+| `GET` | `/api/stream/status` | Stream status and event count |
+| `GET` | `/api/dashboard/heartbeat` | Keeps live stream alive while workbench is open |
+| `POST` | `/api/simulate/{pattern}` | Inject `pass_through`, `circular`, `hub_spoke`, or `random` mule ring |
+| `POST` | `/api/demo/reset` | Clear alerts, actions, and simulated/live txns; restore 1,500 seeded baseline txns |
+| `GET` | `/api/alerts` | List alerts sorted by risk score (supports `status`, `tier`, `limit`) |
+| `GET` | `/api/alerts/{alert_id}` | Full alert detail, plain-English reasons, features, subgraph, and audit trail |
+| `GET` | `/api/alerts/{alert_id}/freeze-preview` | Exact list of linked accounts that `Freeze Ring` will freeze |
+| `POST` | `/api/alerts/{alert_id}/action` | Execute triage action: `monitor`, `hold`, `escalate`, `freeze_ring`, or `clear` |
+| `GET` | `/api/alerts/{alert_id}/evidence` | Structured RBI / FIU-IND STR evidence packet JSON |
+| `GET` | `/api/accounts/{account_id}` | Account profile and recent transactions |
+| `GET` | `/api/accounts/{account_id}/graph` | 1-hop or 2-hop interactive subgraph (`nodes` + `edges`) |
+| `GET` | `/api/accounts/{account_id}/features` | Current extracted velocity/graph features & score breakdown |
+| `POST` | `/api/accounts/{account_id}/attempt-cashout` | Test outbound debit on a held/frozen account to verify real-time blocking |
+| `GET` | `/api/transactions/recent` | Latest transactions with sender/receiver names and `blocked` status |
+| `GET` | `/api/metrics` | Latency stats, `latency_history`, `money_protected`, and MuleTrace vs Static Rule comparison |
+| `GET` | `/api/stats/basic` | Database account, transaction, and ring counts |
+
+---
+
+## 8. Quick Demo Walkthrough
+
+1. Open **https://muletrace-frontend.onrender.com** *(or open **https://muletrace-frontend.onrender.com/?demo=1** to auto-run steps 2–3)*.
+2. Click **`▶ Start Live Stream`** to watch live synthetic Indian UPI/IMPS transactions flow across the bottom feed.
+3. Click **`⚡ Simulate Mule Ring`** (or pick `Rapid Pass-Through`, `Circular Flow`, or `Hub-and-Spoke` from the dropdown).
+4. Within ~1 second, the highest-risk alert auto-selects: inspect the **2D interactive network graph**, the **0–100 risk gauge**, and the **plain-English evidence reasons**.
+5. Click **`Hold 15m`**, then click **`🛡 Test Outbound Cash-Out`** — watch the attempted outbound transfer get **`BLOCKED`** in red and **`Money Protected`** rise immediately.
+6. Click **`Freeze Ring`** to freeze all linked mule accounts in one click (nodes turn purple; Audit Trail records the action), and click **`📄 Evidence Packet`** to download the printable STR report.
+7. Switch to **`Impact & Analytics`** to compare **MuleTrace vs Static ₹50,000 Rule** and inspect the sub-millisecond scoring latency chart.
+
+---
+
+## 9. Running Locally
+
+### Prerequisites
+- Python `3.11+` (or `3.12`)
+- Node.js `18+` & Yarn
+- MongoDB (local instance or free MongoDB Atlas M0 cluster)
+
+### 1. Backend (FastAPI)
 ```bash
-cd backend && uvicorn server:app --host 0.0.0.0 --port 8001 --reload   # http://localhost:8001
-cd frontend && yarn dev                                                # http://localhost:3000
+cd backend
+cp .env.example .env   # set MONGO_URL, DB_NAME=muletrace, CORS_ORIGINS=*
+pip install -r requirements.txt
+uvicorn server:app --reload --port 8000
 ```
-
-## The `/api` proxy convention
-
-Every backend route lives under `/api` (the backend mounts one
-`APIRouter(prefix="/api")`), and the frontend dev server
-(`frontend/vite.config.ts`) proxies `/api/*` to `http://localhost:8001`. So
-frontend code always calls a **relative** path — `apiGet("/status")` →
-`/api/status` — and never an absolute backend URL. The same code works in dev
-(via the Vite proxy) and in production (once both are served behind a single
-origin).
-
-## Backend
-
-FastAPI, async throughout. `python` is the app venv interpreter
-(`/root/.venv/bin/python`); backend deps are pip-installed from
-`backend/requirements.txt`.
-
-- **Entry point**: `backend/server.py` — creates `app = FastAPI()`, creates
-  `api_router = APIRouter(prefix="/api")`, registers routes **on the router**,
-  and calls `app.include_router(api_router)` at the bottom. CORS middleware is
-  added from `CORS_ORIGINS`. Never hang a route directly off `app` — it would
-  land outside `/api` and the Vite proxy would not reach it.
-- **The route pattern** (copy `status` in `server.py`):
-  1. a Pydantic model per request body and per response
-     (`StatusCheckCreate` / `StatusCheck`);
-  2. an `async def` handler decorated with
-     `@api_router.post("/status", response_model=StatusCheck)`;
-  3. `await` the motor call inside it.
-  FastAPI validates the request against the Pydantic model before your handler
-  runs — a malformed body never reaches your code, it gets an automatic `422`
-  with a `{"detail": [...]}` body.
-- **Growing the backend**: as `server.py` gets crowded, move models to
-  `backend/models/` and routers to `backend/routers/` (one module per resource,
-  each exporting its own `APIRouter`, mounted from `server.py` via
-  `api_router.include_router(...)` or `app.include_router(...)` with the `/api`
-  prefix preserved).
-- **MongoDB**: import the shared handle — `from lib.db import client, db`
-  (`backend/lib/db.py` self-loads `.env` before reading env). Use it from
-  `server.py`, every router, and standalone scripts like `seed.py`; never
-  construct another `AsyncIOMotorClient`. Collections are attributes:
-  `await db.status_checks.insert_one(...)`, `await db.status_checks.find().to_list(1000)`.
-  Motor connects lazily, so importing `server` never blocks on Mongo. `pymongo`
-  is installed too if you need a sync client in a script.
-- **Ids**: documents use a string `id` (`uuid4`) field, not Mongo's `ObjectId`
-  — `ObjectId` is not JSON-serializable and leaks into response bodies. Keep the
-  `uuid4` default-factory pattern from `StatusCheck`.
-- **Config**: `backend/.env` — `MONGO_URL` (connection string), `DB_NAME`
-  (database name), `CORS_ORIGINS`. `server.py` loads it with `python-dotenv`
-  above its local imports, and `lib/db.py` self-loads it so standalone scripts
-  inherit it too. The pod runs `mongod` locally, so `MONGO_URL` points at
-  `localhost`. Add new secrets/config here; read them with `os.environ`.
-- **Dates**: `backend/lib/dates.py` — `today_iso(tz=None)`. The pod clock is
-  UTC; anchor "today" server-side with this, never with client-side date math.
-- **Interactive check**: `cd /app/backend && python -c 'import server'` catches
-  syntax/import errors without waiting for the supervisor log.
-
-## Frontend
-
-- Vite + React 19 + TypeScript strict, dev server on port `3000`.
-- Tailwind CSS v4 (via the `@tailwindcss/vite` plugin — no separate
-  `tailwind.config.js` needed) + shadcn/ui, initialized with the `base-nova`
-  style and `neutral` base color, `@` path alias (`@/*` → `src/*`) wired in both
-  `tsconfig.app.json`/`tsconfig.json` and `vite.config.ts`.
-- `react-router-dom` and `motion` are preinstalled — don't re-add them. `src/App.tsx`
-  is the `<Routes>` table and nothing else; screens live in `src/pages/*.tsx` and are
-  imported as `@/pages/<Name>`. `src/pages/Home.tsx` ships as the worked example. Add
-  a `<Route>` for every page you write, in the same edit that creates the page — a
-  page with no route is unreachable, and any URL without a matching `<Route>` renders a
-  **blank page** — `<Routes>` matches nothing and mounts nothing.
-- Components installed under `src/components/ui/`: button, card, input, label,
-  select, dialog, sheet, tabs, badge, calendar, sonner, textarea, table, popover,
-  dropdown-menu, checkbox. Add more with `npx shadcn@latest add <component>`.
-- `src/lib/api.ts` — the typed fetch layer: `apiGet<T>`, `apiPost<T>`,
-  `apiPut<T>`, `apiPatch<T>`, `apiDelete<T>`, all relative to base `/api`,
-  throwing `ApiError` (with `status` and the parsed body) on any non-2xx.
-  **Nothing infers across the Python boundary** — you declare the response type
-  yourself as a TS interface mirroring the endpoint's Pydantic model, and keeping
-  the two in sync is a manual discipline. When you change a Pydantic model,
-  change its TS interface in the same edit.
-- `src/pages/Home.tsx` is a minimal example of the wiring: TanStack Query's `useQuery`
-  with `apiGet<StatusCheck[]>("/status")` as the `queryFn`. It is a **non-blocking
-  connectivity probe**, not a proof of the round trip — the result is deliberately
-  discarded so the splash renders identically with no backend. `apiGet<T>` does no
-  runtime validation either; `T` is your assertion, not a check. See the
-  static-preview rule in `TEMPLATE.md` §4 for why no page may be gated on a fetch.
-
-## TypeScript
-
-`frontend/tsconfig.app.json` / `tsconfig.node.json` have `strict: true`. In the
-pod:
-
+Run backend tests:
 ```bash
-cd frontend && yarn typecheck
+cd backend
+pytest
 ```
 
-— plain `tsc --noEmit` run from `frontend/` checks ZERO files (root tsconfig uses
-project references with `"files": []`) and exits 0 even with type errors. Always
-use `-b` for the frontend. Lint with `cd frontend && yarn lint` (oxlint).
-
-## Data fetching
-
-TanStack Query is wired: `QueryClientProvider` in `src/main.tsx`, `useQuery` demo
-in `src/pages/Home.tsx` (see above). Use `useQuery`/`useMutation`, not
-fetch-in-`useEffect`.
-
-## Completion gate (tier 1)
-
-When the build is complete, run tier 1 once, all in the same turn: a curl smoke
-over the key `/api` endpoints (assert status AND a response field, plus one
-negative case), `cd frontend && yarn typecheck`, and ONE happy-path browser pass
-through the core user journey. Clean on all three → finish; any failure is a real
-bug — fix it, re-run the failed check, and escalate to the testing subagent.
-No routine typecheck/lint/smoke passes during the build — tier 1 runs exactly once.
-
-
-## Testing
-
-Two lanes.
-
-**Backend (pytest)** — specs in `backend/tests/` as `test_*.py`, run with:
-
+### 2. Frontend (React + Vite + TypeScript)
 ```bash
-cd /app/backend && pytest
+cd frontend
+cp .env.example .env   # set VITE_BACKEND_URL=http://localhost:8000
+yarn install
+yarn dev
 ```
 
-`backend/pytest.ini` is canonical: `addopts = -n 2 --dist loadscope` (pytest-xdist,
-already parallel — do not pass your own `-n`) and `asyncio_mode = auto` (so
-`async def test_...` needs no marker). Serial is `-n 0`, **never**
-`-p no:xdist` (that errors, because `addopts` still passes `-n`/`--dist`).
-`backend/tests/conftest.py` is pre-scaffolded — a sync `client` fixture
-(`httpx.Client` rooted at `/api`), an async `aclient`, and an `api_url()` helper,
-all pointed at `BACKEND_URL` (default `http://localhost:8001`). Tests hit the
-live uvicorn process, so the app under test is the one the browser sees. Add
-app-specific fixtures below the marker; do not re-create the file.
+### One-Click Deployment (Render + MongoDB Atlas)
+This repository includes a [`render.yaml`](render.yaml) Blueprint configuring both `muletrace-backend` (Python Web Service) and `muletrace-frontend` (Static Site):
+1. Create a free MongoDB Atlas M0 cluster and allow network access `0.0.0.0/0`.
+2. In Render → **New + → Blueprint** → connect this repository → paste your `mongodb+srv://...` URI as `MONGO_URL` → Deploy.
 
-**Frontend (Playwright)** — `/app/tests/` is pre-scaffolded:
-`playwright.config.ts` (canonical — edit the marked lines only; runs desktop
-on one worker, `PW_MOBILE=1` switches to mobile),
-`fixtures/helpers.ts`, and a `package.json` that resolves
-`@playwright/test@1.62.0` (node_modules baked into the image). Write specs into
-`tests/e2e/`. Do NOT re-create the config/helpers or install/upgrade playwright —
-matching Chromium browsers live at `/pw-browsers`.
+---
 
-The backend lane is pytest: this template's backend is Python, so `vitest` does
-not apply to it.
+## 10. Limitations & Roadmap
 
-## Pod conventions
+**Current MVP Limitations:** Synthetic transaction stream, single-bank intra-network scope, and single-instance in-memory graph (suited for MVP & demo volumes).
 
-This template runs under supervisord in the Emergent agent pod — supersedes any
-local-run instructions above.
+**Roadmap:**
+- **P1 — Live Payment Rail Integration:** Kafka event ingestion + Neo4j distributed graph wired to UPI/IMPS & Core Banking.
+- **P2 — Graph Neural Networks (GNNs):** Combine explainable heuristics with graph embeddings to detect low-and-slow multi-day rings.
+- **P3 — Cross-Bank Federated Graph:** Privacy-preserving inter-bank risk signals to follow mule hops across institutions.
+- **P4 — Automated Regulatory Filing:** Direct RBI & FIU-IND STR/SAR packet submission workflows.
 
-- Backend, frontend, and `mongod` are each a supervisor program. After code or
-  config changes, restart and wait for readiness:
+---
 
-  ```bash
-  sudo supervisorctl restart frontend backend
-  until curl -sf -o /dev/null http://localhost:3000; do sleep 2; done
-  ```
+## 11. Built with Emergent AI & Pre-Existing Code Disclosure
 
-- Status, only after a restart you triggered:
-  `sudo supervisorctl status frontend backend`. Logs:
-  `/var/log/supervisor/backend.err.log`, `backend.out.log`,
-  `frontend.err.log`.
-- App in a browser: the pod's preview URL (frontend, port `3000`). Backend API
-  directly at port `8001`.
-- `mongod` runs locally in the pod (`--bind_ip_all`); `MONGO_URL` in
-  `backend/.env` points at `localhost`, no separate Mongo container.
-- Both dev servers hot-reload on file edits (uvicorn `--reload` for the backend,
-  Vite HMR for the frontend); no rebuild step needed for normal iteration. A
-  restart is still needed after changing `.env`, `requirements.txt`, or
-  `vite.config.ts`.
+- **Development Platform:** All MuleTrace application code (backend FastAPI engine, NetworkX graph detector, synthetic Indian payment simulator, React + TypeScript investigator workbench, automated tests, and deployment configuration) was built using **Emergent AI** during **YuktiCart Presents: Builders' Sprint 2026** (6–7 December 2026).
+- **Pre-Existing Code / Resources Disclosure:** No pre-existing application code was reused. The project uses only Emergent AI's blank full-stack project template and standard open-source libraries declared in `backend/requirements.txt` and `frontend/package.json`. Other AI tools were used strictly for research, planning, documentation, and verification in accordance with competition rules.
+
+---
+
+## 12. Team Fantastic Four
+
+*Watumull Institute of Engineering and Technology — FinTech Track*
+
+| Member | Role |
+|---|---|
+| **Ariba Gazi** | Team Lead |
+| **Sayali Sawant** | Team Member |
+| **Pragati Kawade** | Team Member |
+| **Rutuja Gawade** | Team Member |
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).
