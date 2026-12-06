@@ -1,0 +1,40 @@
+# Render Blueprint: MuleTrace on the free plan (FastAPI web service + React static site).
+# MONGO_URL (MongoDB Atlas mongodb+srv:// URI) is entered in the Render dashboard on first sync.
+services:
+  - type: web
+    name: muletrace-backend
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: MONGO_URL
+        sync: false
+      - key: DB_NAME
+        value: muletrace
+      - key: CORS_ORIGINS
+        value: "*"
+
+  - type: web
+    name: muletrace-frontend
+    runtime: static
+    plan: free
+    rootDir: frontend
+    buildCommand: yarn install --frozen-lockfile && yarn build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      # Public https URL of the backend (browser-reachable). property: host would give the
+      # private-network hostname, which a CDN-served static site cannot reach.
+      - key: VITE_BACKEND_URL
+        fromService:
+          name: muletrace-backend
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL

@@ -4,6 +4,7 @@ import logging
 import os
 from pathlib import Path
 
+import certifi
 from dotenv import load_dotenv
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo import ASCENDING, DESCENDING, IndexModel
@@ -11,8 +12,9 @@ from pymongo import ASCENDING, DESCENDING, IndexModel
 load_dotenv(Path(__file__).parent.parent / ".env")
 
 mongo_url = os.environ["MONGO_URL"]
-client = AsyncIOMotorClient(mongo_url, tz_aware=True)
-db = client[os.environ["DB_NAME"]]
+_tls = {"tlsCAFile": certifi.where()} if mongo_url.startswith("mongodb+srv://") else {}  # Atlas: trusted CA bundle
+client = AsyncIOMotorClient(mongo_url, tz_aware=True, **_tls)
+db = client[os.environ.get("DB_NAME", "muletrace")]
 
 logger = logging.getLogger(__name__)
 

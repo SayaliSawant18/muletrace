@@ -1,6 +1,13 @@
-// Typed fetch layer over the FastAPI backend. Base is the relative "/api" prefix so the
-// same code works in dev (Vite proxies /api → :8001) and behind a single origin in prod.
-const BASE = "/api";
+// Typed fetch layer over the FastAPI backend. Default base is the relative "/api" prefix (Vite proxies
+// /api → :8001 in dev; single origin on Emergent). A separately hosted frontend (e.g. Render static site)
+// sets VITE_BACKEND_URL at build time; a bare host like "x.onrender.com" gets https:// prepended.
+function backendBase(raw: string | undefined): string {
+  const v = (raw ?? "").trim();
+  if (!v) return "/api";
+  const url = /^https?:\/\//i.test(v) ? v : `https://${v}`;
+  return `${url.replace(/\/+$/, "")}/api`;
+}
+const BASE = backendBase(import.meta.env.VITE_BACKEND_URL as string | undefined);
 
 // Fields are declared, not constructor parameter properties: tsconfig sets
 // erasableSyntaxOnly, which rejects `constructor(readonly status: number)`.
