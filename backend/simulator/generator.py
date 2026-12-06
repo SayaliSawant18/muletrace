@@ -73,12 +73,12 @@ def gen_benign(ts: datetime) -> list[Txn]:
     if r < 0.75:  # merchant payment (high fan-in, merchants do not forward)
         a, m = random.choice(c["savings"]), random.choice(c["shops"])
         return [make_txn(a, m, random.uniform(50, 2000), "UPI", ts)]
-    if r < 0.85:  # bill split: 1 payer -> 3-4 friends
+    if r < 0.85:  # bill split: 1 payer -> 3-4 friends (spaced a few seconds apart, never in the future)
         payer, *friends = random.sample(c["savings"], random.randint(4, 5))
         out, t = [], ts
         for f in friends:
             out.append(make_txn(payer, f, round(random.uniform(150, 1500)), "UPI", t))
-            t += timedelta(seconds=random.randint(5, 40))
+            t -= timedelta(seconds=random.randint(5, 40))
         return out
     if r < 0.90:  # rent
         landlord = random.choice(c["landlords"])
