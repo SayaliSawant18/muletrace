@@ -77,3 +77,10 @@ explanations (no LLM), INR, curated Indian names (simulator/indian_data.py). No 
 - Simulations return 409 when too few active mules remain (pass_through 8, circular 5, hub_spoke 18).
 - ?demo=1 auto-starts the stream and injects hub_spoke after 2s, once per page load.
 - Risk panel: refresh failure with cached data shows an amber "Refresh failed" banner + Retry; with no data a full error + Retry.
+
+## Visual redesign (frontend only)
+- Tokens in `frontend/src/index.css` `:root`: surfaces `--bg-canvas #070B14`, `--bg-pane #0C1220`, `--bg-surface #121B2E`, `--bg-surface-hover #17233B`; hairline borders (white 6/10/18%); text `#F1F5F9/#94A3B8/#64748B`; status escalate `#F43F5E`, hold `#F59E0B`, monitor `#38BDF8`, frozen `#A78BFA`, cleared `#10B981`. Tailwind aliases: canvas/panel/elev/elev-hover/line/line-subtle/line-strong/ink/mute/faint.
+- Type: Plus Jakarta Sans (UI, sentence-case headings), JetBrains Mono only for IDs, ₹, ms, timestamps, scores (`tabular-nums`).
+- Header = command rail (mark, Workbench/Impact segmented toggle with motion pill, hairline KPI readout, How it works, Live/Paused). ControlStrip = crimson split primary "Simulate Mule Ring" + ghost Stream/Reset.
+- Alert rows: 3px status rail, ID + name / score + status dot, patterns + relative time. Graph: full-bleed vignette canvas, glass overlay controls + legend, halo/matte nodes, pill labels (dense graphs label only focus/risky nodes until zoom >= 4x).
+- Global focus-visible ring (sky 60%), dialog scale-in 150ms, prefers-reduced-motion respected. All data-testids unchanged.

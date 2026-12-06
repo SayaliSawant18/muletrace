@@ -4,27 +4,27 @@ const inrFmt = new Intl.NumberFormat("en-IN", { style: "currency", currency: "IN
 export const inr = (n: number) => inrFmt.format(n);
 
 export const TIER_COLOR: Record<Tier, string> = {
-  ESCALATE: "#EF4444",
+  ESCALATE: "#F43F5E",
   HOLD: "#F59E0B",
-  MONITOR: "#3B82F6",
+  MONITOR: "#38BDF8",
   NORMAL: "#64748B",
 };
 
 export const STATUS_COLOR: Record<AlertStatus, string> = {
-  OPEN: "#8A99B5",
-  MONITORING: "#3B82F6",
+  OPEN: "#94A3B8",
+  MONITORING: "#38BDF8",
   HELD: "#F59E0B",
-  ESCALATED: "#EF4444",
-  FROZEN: "#A855F7",
-  CLEARED: "#22C55E",
+  ESCALATED: "#F43F5E",
+  FROZEN: "#A78BFA",
+  CLEARED: "#10B981",
 };
 
 export const SOURCE_TAG: Record<TxnSource, { label: string; color: string }> = {
-  benign: { label: "BENIGN", color: "#64748B" },
-  sim_pass_through: { label: "PASS-THROUGH", color: "#F59E0B" },
-  sim_circular: { label: "CIRCULAR", color: "#EF4444" },
-  sim_hub_spoke: { label: "HUB-SPOKE", color: "#EF4444" },
-  sim_cashout: { label: "CASH-OUT", color: "#A855F7" },
+  benign: { label: "Benign", color: "#64748B" },
+  sim_pass_through: { label: "Pass-through", color: "#F59E0B" },
+  sim_circular: { label: "Circular", color: "#F43F5E" },
+  sim_hub_spoke: { label: "Hub-and-spoke", color: "#F43F5E" },
+  sim_cashout: { label: "Cash-out", color: "#A78BFA" },
 };
 
 export function relTime(iso: string, now: number): string {
@@ -43,3 +43,6 @@ export function countdown(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
 }
+
+/** "ESCALATED" -> "Escalated" for calm sentence-case status labels. */
+export const sentence = (s: string) => s.charAt(0) + s.slice(1).toLowerCase().replaceAll("_", " ");

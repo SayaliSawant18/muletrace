@@ -1,48 +1,63 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronUp, Eye, FileText, Hourglass, Lock, ScanSearch, ShieldCheck, TriangleAlert } from "lucide-react";
+import { ChevronDown, ChevronUp, Download, Eye, FileJson, Hourglass, Lock, ShieldCheck, TriangleAlert } from "lucide-react";
 import type { AlertView, FeatureReport, Features, Reason, Tier, TriageAction } from "@/lib/types";
-import { STATUS_COLOR, TIER_COLOR, clock, countdown, inr } from "@/lib/format";
+import { STATUS_COLOR, TIER_COLOR, clock, countdown, inr, sentence } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Chip, PanelTitle } from "./primitives";
+import { cn } from "@/lib/utils";
+import { PanelTitle, SectionLabel, StatusDot } from "./primitives";
 
+/** Thin-stroke 240° arc gauge; only the active arc glows. */
 function Gauge({ score, tier }: { score: number; tier: Tier }) {
   const c = TIER_COLOR[tier];
-  const R = 34;
-  const L = 2 * Math.PI * R;
+  const R = 36;
+  const SWEEP = 240;
+  const L = 2 * Math.PI * R * (SWEEP / 360);
+  const C = 2 * Math.PI * R;
   return (
-    <svg viewBox="0 0 84 84" className="size-[84px] shrink-0" data-testid="risk-gauge">
-      <circle cx="42" cy="42" r={R} fill="none" stroke="#1F2D4A" strokeWidth="7" />
-      <circle
-        cx="42" cy="42" r={R} fill="none" stroke={c} strokeWidth="7" strokeLinecap="round"
-        strokeDasharray={`${(score / 100) * L} ${L}`} transform="rotate(-90 42 42)"
-        style={{ transition: "stroke-dasharray 500ms ease-out, stroke 300ms" }}
-      />
-      <text x="42" y="44" textAnchor="middle" dominantBaseline="middle" fill="#E8EDF5" fontSize="22" fontWeight="700" fontFamily="'JetBrains Mono Variable', monospace" data-testid="risk-gauge-score">
+    <svg viewBox="0 0 92 92" className="size-[92px] shrink-0" data-testid="risk-gauge" role="img" aria-label={`Risk score ${score} of 100`}>
+      <defs>
+        <filter id="gauge-glow" x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur stdDeviation="2.2" result="b" />
+          <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+        </filter>
+      </defs>
+      <g transform="rotate(150 46 46)">
+        <circle cx="46" cy="46" r={R} fill="none" stroke="rgba(255,255,255,0.07)" strokeWidth="4" strokeLinecap="round" strokeDasharray={`${L} ${C}`} />
+        <circle
+          cx="46" cy="46" r={R} fill="none" stroke={c} strokeWidth="4" strokeLinecap="round" filter="url(#gauge-glow)"
+          strokeDasharray={`${(Math.min(100, score) / 100) * L} ${C}`}
+          style={{ transition: "stroke-dasharray 500ms cubic-bezier(0.16,1,0.3,1), stroke 300ms ease-out" }}
+        />
+      </g>
+      <text x="46" y="45" textAnchor="middle" dominantBaseline="middle" fill="#F1F5F9" fontSize="25" fontWeight="600" letterSpacing="-0.5" fontFamily="'JetBrains Mono Variable', monospace" data-testid="risk-gauge-score" style={{ fontVariantNumeric: "tabular-nums" }}>
         {score}
       </text>
-      <text x="42" y="60" textAnchor="middle" fill="#8A99B5" fontSize="7" fontFamily="'JetBrains Mono Variable', monospace">/ 100</text>
+      <text x="46" y="64" textAnchor="middle" fill="#64748B" fontSize="8" fontFamily="'JetBrains Mono Variable', monospace">/ 100</text>
     </svg>
   );
 }
 
 function Metric({ label, value, sub, hot, testId }: { label: string; value: string; sub?: string; hot?: boolean; testId: string }) {
   return (
-    <div className="rounded-md border border-line bg-panel px-2.5 py-2" data-testid={testId}>
-      <div className="text-[9px] tracking-[0.12em] text-mute uppercase">{label}</div>
-      <div className={`font-mono text-[14px] font-semibold ${hot ? "text-[#F59E0B]" : "text-ink"}`}>{value}</div>
-      {sub && <div className="truncate text-[10px] text-mute">{sub}</div>}
+    <div className="bg-panel px-3 py-2.5" data-testid={testId}>
+      <div className="text-[11px] text-faint">{label}</div>
+      <div className={cn("mt-0.5 font-mono text-[15px] font-semibold tracking-display tabular-nums", hot ? "text-[#FBBF24]" : "text-ink")}>{value}</div>
+      {sub && <div className="truncate text-[11px] text-faint">{sub}</div>}
     </div>
   );
 }
 
 const ACTIONS: { key: TriageAction; label: string; icon: typeof Eye; color: string; tip: string }[] = [
-  { key: "monitor", label: "Monitor", icon: Eye, color: "#3B82F6", tip: "Release any hold and keep watching" },
+  { key: "monitor", label: "Monitor", icon: Eye, color: "#38BDF8", tip: "Release any hold and keep watching" },
   { key: "hold", label: "Hold 15m", icon: Hourglass, color: "#F59E0B", tip: "Hold outbound debits for 15 minutes (inbound unaffected)" },
-  { key: "escalate", label: "Escalate", icon: TriangleAlert, color: "#EF4444", tip: "Escalate to fraud-ops and keep outbound held" },
-  { key: "freeze_ring", label: "Freeze Ring", icon: Lock, color: "#A855F7", tip: "Freeze this account and its linked high-risk accounts" },
-  { key: "clear", label: "Clear False Positive", icon: ShieldCheck, color: "#22C55E", tip: "Close as benign and release the account" },
+  { key: "escalate", label: "Escalate", icon: TriangleAlert, color: "#F43F5E", tip: "Escalate to fraud-ops and keep outbound held" },
+  { key: "clear", label: "Clear", icon: ShieldCheck, color: "#10B981", tip: "Close as a false positive and release the account" },
 ];
+const FREEZE = { key: "freeze_ring" as TriageAction, label: "Freeze Ring", tip: "Freeze this account and its linked high-risk accounts" };
+
+const quiet =
+  "flex h-8 items-center justify-center gap-1.5 rounded-md bg-transparent px-2 text-[12px] font-medium text-mute shadow-[inset_0_0_0_1px_var(--border-subtle)] transition-[color,background-color,box-shadow,transform] duration-150 ease-out hover:bg-elev hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50";
 
 export default function RiskPanel({
   alert,
@@ -90,11 +105,11 @@ export default function RiskPanel({
   const metrics = useMemo(() => {
     if (!f) return [];
     return [
-      { k: "pt", label: "Pass-Through", value: `${Math.round(f.pass_through_ratio * 100)}%`, sub: `${inr(f.outflow_15m)} of ${inr(f.inflow_15m)}`, hot: f.pass_through_ratio >= 0.8 && f.inflow_15m >= 10000 },
-      { k: "dwell", label: "Dwell Time", value: f.dwell_minutes == null ? "—" : `${f.dwell_minutes.toFixed(1)}m`, sub: "median in → out", hot: f.dwell_minutes != null && f.dwell_minutes < 10 },
-      { k: "fan", label: "Fan-In / Out", value: `${f.fan_in_15m} / ${f.fan_out_15m}`, sub: "distinct, 15 min", hot: f.fan_in_15m >= 5 || f.fan_out_15m >= 4 },
-      { k: "payees", label: "New Payees", value: String(f.new_beneficiary_count_15m), sub: `${f.micro_split_count_15m} micro-splits`, hot: f.new_beneficiary_count_15m >= 4 },
-      { k: "device", label: "Shared Devices", value: String(f.shared_device_count), sub: "other accounts", hot: f.shared_device_count >= 2 },
+      { k: "pt", label: "Pass-through", value: `${Math.round(f.pass_through_ratio * 100)}%`, sub: `${inr(f.outflow_15m)} of ${inr(f.inflow_15m)}`, hot: f.pass_through_ratio >= 0.8 && f.inflow_15m >= 10000 },
+      { k: "dwell", label: "Dwell time", value: f.dwell_minutes == null ? "—" : `${f.dwell_minutes.toFixed(1)}m`, sub: "median in → out", hot: f.dwell_minutes != null && f.dwell_minutes < 10 },
+      { k: "fan", label: "Fan-in / out", value: `${f.fan_in_15m} / ${f.fan_out_15m}`, sub: "distinct, 15 min", hot: f.fan_in_15m >= 5 || f.fan_out_15m >= 4 },
+      { k: "payees", label: "New payees", value: String(f.new_beneficiary_count_15m), sub: `${f.micro_split_count_15m} micro-splits`, hot: f.new_beneficiary_count_15m >= 4 },
+      { k: "device", label: "Shared devices", value: String(f.shared_device_count), sub: "other accounts", hot: f.shared_device_count >= 2 },
       {
         k: "dormancy",
         label: "Dormancy / KYC",
@@ -105,39 +120,39 @@ export default function RiskPanel({
     ];
   }, [f]);
 
+  const tierColor = src ? TIER_COLOR[src.tier] : "#64748B";
   return (
     <section className="flex min-h-0 flex-col border-l border-line bg-panel" data-testid="risk-panel">
       <PanelTitle
-        icon={<ScanSearch className="size-3.5" />}
-        title="Explainable Risk & Action"
+        title="Risk & Triage"
         right={
           alert && (
             <div className="flex items-center gap-1">
-              <button data-testid="evidence-html-button" onClick={() => onEvidence?.("html")} title="Download printable STR evidence packet" className="flex items-center gap-1 rounded-md border border-line bg-elev px-2 py-1 text-[10px] text-ink transition-colors duration-150 hover:border-[#3B82F6]">
-                <FileText className="size-3" /> Evidence Packet
+              <button data-testid="evidence-html-button" onClick={() => onEvidence?.("html")} title="Download printable STR evidence packet" className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[11.5px] font-medium text-mute shadow-[inset_0_0_0_1px_var(--border-subtle)] transition-[color,background-color,transform] duration-150 ease-out hover:bg-elev hover:text-ink active:scale-[0.98]">
+                <Download className="size-3.5" /> Evidence
               </button>
-              <button data-testid="evidence-json-button" onClick={() => onEvidence?.("json")} title="Download raw JSON" className="rounded-md border border-line px-1.5 py-1 font-mono text-[10px] text-mute transition-colors duration-150 hover:text-ink">
-                JSON
+              <button data-testid="evidence-json-button" onClick={() => onEvidence?.("json")} title="Download raw JSON" aria-label="Download evidence as JSON" className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[11.5px] font-medium text-faint transition-[color,background-color,transform] duration-150 ease-out hover:bg-elev hover:text-ink active:scale-[0.98]">
+                <FileJson className="size-3.5" /> JSON
               </button>
             </div>
           )
         }
       />
       {accountId && error && src && (
-        <div className="mx-3 mt-2 flex items-center justify-between gap-2 rounded-md border border-[#F59E0B55] bg-[#F59E0B12] px-2.5 py-1.5 text-[11px] text-[#F59E0B]" data-testid="risk-panel-stale-warning">
+        <div role="alert" className="mx-4 mt-3 flex items-center justify-between gap-2 rounded-md bg-[#F59E0B]/[0.08] px-3 py-2 text-[12px] text-[#FBBF24] shadow-[inset_0_0_0_1px_rgba(245,158,11,0.25)]" data-testid="risk-panel-stale-warning">
           <span>Refresh failed. Showing last loaded details.</span>
-          <button data-testid="risk-panel-stale-retry-button" onClick={onRetry} className="rounded border border-line bg-elev px-2 py-0.5 text-[11px] text-ink transition-colors duration-150 hover:bg-panel">Retry</button>
+          <button data-testid="risk-panel-stale-retry-button" onClick={onRetry} className="rounded-md bg-elev px-2.5 py-1 text-[11.5px] font-medium text-ink shadow-[inset_0_0_0_1px_var(--border-subtle)] transition-colors duration-150 hover:bg-elev-hover active:scale-[0.98]">Retry</button>
         </div>
       )}
       {accountId && error && !src ? (
-        <div className="m-3 rounded-md border border-[#EF444455] bg-[#EF444412] p-3 text-[12px] text-ink" data-testid="risk-panel-error">
+        <div role="alert" className="m-4 flex items-center justify-between gap-3 rounded-lg bg-[#F43F5E]/[0.07] p-3 text-[12.5px] text-ink shadow-[inset_0_0_0_1px_rgba(244,63,94,0.25)]" data-testid="risk-panel-error">
           Couldn't load this account's risk details.
-          <button data-testid="risk-panel-retry-button" onClick={onRetry} className="ml-2 rounded border border-line bg-elev px-2 py-0.5 text-[11px] hover:bg-panel">Retry</button>
+          <button data-testid="risk-panel-retry-button" onClick={onRetry} className="rounded-md bg-elev px-2.5 py-1 text-[11.5px] font-medium shadow-[inset_0_0_0_1px_var(--border-subtle)] transition-colors duration-150 hover:bg-elev-hover active:scale-[0.98]">Retry</button>
         </div>
       ) : !accountId || !src ? (
-        <div className="flex flex-1 items-center justify-center px-8 text-center text-[12px] text-mute" data-testid="risk-panel-empty">
+        <div className="flex flex-1 items-center justify-center px-10 text-center text-[13px] leading-relaxed text-faint" data-testid="risk-panel-empty">
           {accountId ? (
-            <div className="w-full space-y-2" data-testid="risk-panel-skeleton">
+            <div className="w-full space-y-3" data-testid="risk-panel-skeleton">
               <div className="h-24 animate-pulse rounded-lg bg-elev" />
               <div className="h-10 animate-pulse rounded-md bg-elev" />
               <div className="h-10 animate-pulse rounded-md bg-elev" />
@@ -145,41 +160,43 @@ export default function RiskPanel({
           ) : "Risk evidence and triage actions appear here once an alert is selected."}
         </div>
       ) : (
-        <div className="mt-scroll min-h-0 flex-1 space-y-3 overflow-y-auto p-3" key={accountId}>
-          <div className="mt-fade-up flex gap-3 rounded-lg border border-line bg-elev p-3">
+        <div className="mt-scroll min-h-0 flex-1 overflow-y-auto" key={accountId}>
+          <div className="mt-fade-up flex items-center gap-4 px-4 pt-4 pb-3">
             <Gauge score={src.score} tier={src.tier} />
             <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-1">
-                <Chip color={TIER_COLOR[src.tier]} solid testId="risk-tier-badge">{src.tier}</Chip>
-                {alert && <Chip color={STATUS_COLOR[alert.status]} testId="risk-status-badge">{alert.status}</Chip>}
-                {!alert && <Chip color="#8A99B5">No alert</Chip>}
+              <div className="truncate text-[16px] font-semibold tracking-display text-ink" data-testid="risk-holder-name">{alert?.holder_name ?? name ?? ""}</div>
+              <div className="mt-0.5 flex items-center gap-2 font-mono text-[12px]">
+                <span className="text-mute" data-testid="risk-account-id">{accountId}</span>
+                {alert?.upi_id && <span className="truncate text-faint">{alert.upi_id}</span>}
               </div>
-              <div className="mt-1 font-mono text-[13px] font-semibold text-ink" data-testid="risk-account-id">{accountId}</div>
-              <div className="truncate text-[12px] text-ink" data-testid="risk-holder-name">{alert?.holder_name ?? name ?? ""}</div>
-              {alert?.upi_id && <div className="truncate font-mono text-[10px] text-mute">{alert.upi_id}</div>}
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <StatusDot testId="risk-tier-badge" color={tierColor} label={sentence(src.tier)} className="font-semibold" />
+                {alert ? <StatusDot testId="risk-status-badge" color={STATUS_COLOR[alert.status]} label={sentence(alert.status)} /> : <StatusDot color="#64748B" label="No alert" />}
+              </div>
             </div>
           </div>
-          <p className="text-[12px] leading-snug text-ink" data-testid="risk-summary">{src.summary}</p>
+          <p className="px-4 pb-4 text-[12.5px] leading-relaxed text-mute" data-testid="risk-summary">{src.summary}</p>
 
           {holdActive && (
-            <div data-testid="hold-countdown" className="flex items-center gap-2 rounded-md border border-[#F59E0B55] bg-[#F59E0B14] px-2.5 py-1.5 text-[11px] text-[#F59E0B]">
+            <div data-testid="hold-countdown" className="mx-4 mb-4 flex items-center gap-2 rounded-md bg-[#F59E0B]/[0.08] px-3 py-2 text-[12px] text-[#FBBF24] shadow-[inset_0_0_0_1px_rgba(245,158,11,0.22)]">
               <Hourglass className="size-3.5 shrink-0" />
               <span>
-                Outbound Hold: <span className="font-mono font-semibold">{countdown(holdMs)}</span> remaining (inbound unaffected)
+                Outbound hold <span className="font-mono font-semibold tabular-nums">{countdown(holdMs)}</span> remaining · inbound unaffected
               </span>
             </div>
           )}
 
-          <div>
-            <div className="mb-1.5 text-[10px] font-semibold tracking-[0.14em] text-mute uppercase">Why flagged</div>
+          <div className="border-t border-line px-4 py-4">
+            <SectionLabel right={reasons.length > 0 && <span className="font-mono text-[11px] text-faint tabular-nums">{reasons.reduce((a, r) => a + r.points, 0)} pts</span>}>Why flagged</SectionLabel>
             {reasons.length === 0 ? (
-              <div className="rounded-md border border-dashed border-line px-3 py-3 text-[12px] text-mute">No risk signals fired for this account.</div>
+              <div className="rounded-md px-3 py-3 text-[12.5px] text-faint shadow-[inset_0_0_0_1px_var(--border-hairline)]">No risk signals fired for this account.</div>
             ) : (
-              <ul className="space-y-1.5" data-testid="reason-list">
+              <ul className="space-y-1" data-testid="reason-list">
                 {reasons.map((r, i) => (
-                  <li key={r.signal} data-testid={`reason-${r.signal}`} className="mt-fade-up flex items-start gap-2 rounded-md border border-line bg-canvas/60 px-2.5 py-2" style={{ animationDelay: `${i * 40}ms` }}>
-                    <span className="flex-1 text-[12px] leading-snug text-ink">{r.text}</span>
-                    <span className="shrink-0 rounded bg-[#EF444418] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#F87171]">+{r.points} pts</span>
+                  <li key={r.signal} data-testid={`reason-${r.signal}`} className="mt-fade-up relative flex items-start gap-3 rounded-md py-1.5 pr-1 pl-3.5" style={{ animationDelay: `${i * 35}ms` }}>
+                    <span aria-hidden className="absolute top-2 bottom-2 left-0 w-[2px] rounded-full" style={{ background: r.points >= 20 ? "#F43F5E" : r.points >= 10 ? "#F59E0B" : "#475569" }} />
+                    <span className="flex-1 text-[12.5px] leading-relaxed text-ink/90">{r.text}</span>
+                    <span className="mt-0.5 shrink-0 rounded-[5px] bg-white/[0.04] px-1.5 py-px font-mono text-[11px] font-medium text-mute tabular-nums shadow-[inset_0_0_0_1px_var(--border-hairline)]">+{r.points}</span>
                   </li>
                 ))}
               </ul>
@@ -187,9 +204,9 @@ export default function RiskPanel({
           </div>
 
           {f && (
-            <div>
-              <div className="mb-1.5 text-[10px] font-semibold tracking-[0.14em] text-mute uppercase">Key velocity & account signals</div>
-              <div className="grid grid-cols-3 gap-1.5">
+            <div className="border-t border-line px-4 py-4">
+              <SectionLabel>Key signals</SectionLabel>
+              <div className="grid grid-cols-3 overflow-hidden rounded-lg bg-line shadow-[0_0_0_1px_var(--border-hairline)] [gap:1px]">
                 {metrics.map((m) => (
                   <Metric key={m.k} testId={`signal-metric-${m.k}`} label={m.label} value={m.value} sub={m.sub} hot={m.hot} />
                 ))}
@@ -197,26 +214,29 @@ export default function RiskPanel({
             </div>
           )}
 
-          <div>
-            <div className="mb-1.5 text-[10px] font-semibold tracking-[0.14em] text-mute uppercase">Graduated triage</div>
+          <div className="border-t border-line px-4 py-4">
+            <SectionLabel>Graduated triage</SectionLabel>
             {!alert ? (
-              <div className="rounded-md border border-dashed border-line px-3 py-2 text-[11px] text-mute">Triage actions apply to alerted accounts.</div>
+              <div className="rounded-md px-3 py-2.5 text-[12px] text-faint shadow-[inset_0_0_0_1px_var(--border-hairline)]">Triage actions apply to alerted accounts.</div>
             ) : (
-              <div className="grid grid-cols-2 gap-1.5">
-                {ACTIONS.map((a, i) => (
-                  <button
-                    key={a.key}
-                    data-testid={`triage-${a.key}-button`}
-                    title={a.tip}
-                    disabled={busy}
-                    onClick={() => (a.key === "freeze_ring" ? (onFreezeOpen(), setConfirmFreeze(true)) : onAction?.(a.key))}
-                    className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-[background-color,border-color,opacity] duration-150 hover:brightness-125 disabled:opacity-50 ${i === ACTIONS.length - 1 ? "col-span-2" : ""}`}
-                    style={{ color: a.color, borderColor: `${a.color}40`, background: `${a.color}0d` }}
-                  >
-                    <a.icon className="size-3.5" />
-                    {a.label}
-                  </button>
-                ))}
+              <div className="space-y-1.5">
+                <div className="grid grid-cols-4 gap-1.5">
+                  {ACTIONS.map((a) => (
+                    <button key={a.key} data-testid={`triage-${a.key}-button`} title={a.tip} disabled={busy} onClick={() => onAction?.(a.key)} className={quiet}>
+                      <a.icon className="size-3.5 shrink-0" style={{ color: a.color }} />
+                      <span className="truncate">{a.label}</span>
+                    </button>
+                  ))}
+                </div>
+                <button
+                  data-testid={`triage-${FREEZE.key}-button`}
+                  title={FREEZE.tip}
+                  disabled={busy}
+                  onClick={() => (onFreezeOpen(), setConfirmFreeze(true))}
+                  className="flex h-9 w-full items-center justify-center gap-2 rounded-md bg-gradient-to-b from-[#7C3AED] to-[#6D28D9] text-[12.5px] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_0_0_1px_rgba(167,139,250,0.35),0_8px_20px_-10px_rgba(124,58,237,0.8)] transition-[filter,transform,opacity] duration-150 ease-out hover:brightness-110 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50"
+                >
+                  <Lock className="size-3.5" /> {FREEZE.label}
+                </button>
               </div>
             )}
             {(accountStatus === "held" || accountStatus === "frozen") && (
@@ -224,35 +244,42 @@ export default function RiskPanel({
                 data-testid="test-cashout-button"
                 disabled={busy}
                 onClick={onCashout}
-                className="mt-2 flex w-full items-center justify-center gap-2 rounded-md border border-[#22C55E55] bg-[#22C55E12] px-3 py-2 text-[12px] font-semibold text-[#22C55E] transition-[background-color] duration-150 hover:bg-[#22C55E22] disabled:opacity-50"
+                className="mt-2 flex h-9 w-full items-center justify-between gap-2 rounded-md bg-[#10B981]/[0.08] px-3 text-[12.5px] font-semibold text-[#34D399] shadow-[inset_0_0_0_1px_rgba(16,185,129,0.3)] transition-[background-color,transform] duration-150 ease-out hover:bg-[#10B981]/[0.14] active:scale-[0.98] disabled:opacity-50"
               >
-                <ShieldCheck className="size-4" /> Test Outbound Cash-Out
+                <span className="flex items-center gap-2"><ShieldCheck className="size-4" /> Test Outbound Cash-Out</span>
+                <span className="text-[11px] font-medium text-[#10B981]/80">{accountStatus === "frozen" ? "Frozen" : "Held"} · debits blocked</span>
               </button>
             )}
           </div>
 
           {alert && (
-            <div className="rounded-md border border-line" data-testid="audit-trail">
+            <div className="border-t border-line" data-testid="audit-trail">
               <button
                 data-testid="audit-trail-toggle"
+                aria-expanded={auditOpen}
                 onClick={() => setAuditOpen((o) => !o)}
-                className="flex w-full items-center justify-between px-2.5 py-2 text-[10px] font-semibold tracking-[0.14em] text-mute uppercase transition-colors duration-150 hover:text-ink"
+                className="flex w-full items-center justify-between px-4 py-3 text-xs font-medium text-mute transition-colors duration-150 ease-out hover:text-ink"
               >
-                <span>Audit trail · {alert.actions.length}</span>
-                {auditOpen ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+                <span>Audit trail <span className="ml-1 font-mono text-faint tabular-nums">{alert.actions.length}</span></span>
+                {auditOpen ? <ChevronUp className="size-3.5 text-faint" /> : <ChevronDown className="size-3.5 text-faint" />}
               </button>
               {auditOpen && (
-                <ul className="space-y-1 border-t border-line px-2.5 py-2">
-                  {alert.actions.map((x, i) => (
-                    <li key={`${x.at}-${i}`} className="flex items-start gap-2 text-[11px]" data-testid="audit-entry">
-                      <Chip color={x.actor === "auto" ? "#3B82F6" : "#A855F7"}>{x.actor === "auto" ? "AUTO" : "ANALYST"}</Chip>
-                      <div className="min-w-0 flex-1">
-                        <div className="font-mono text-[10px] text-ink">{x.action.replaceAll("_", " ")} <span className="text-mute">· {clock(x.at)}</span></div>
-                        {x.note && <div className="text-[11px] leading-snug text-mute">{x.note}</div>}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+                <ol className="relative mx-4 mb-4 border-l border-line-subtle">
+                  {alert.actions.map((x, i) => {
+                    const dot = x.actor === "auto" ? "#38BDF8" : "#A78BFA";
+                    return (
+                      <li key={`${x.at}-${i}`} className="relative pb-3 pl-4 last:pb-0" data-testid="audit-entry">
+                        <span aria-hidden className="absolute top-[5px] -left-[4.5px] size-2 rounded-full ring-[3px] ring-panel" style={{ background: dot }} />
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="text-[12px] font-medium text-ink">{sentence(x.action)}</span>
+                          <span className="shrink-0 font-mono text-[11px] text-faint tabular-nums">{clock(x.at)}</span>
+                        </div>
+                        <div className="text-[11px] text-faint">{x.actor === "auto" ? "Engine" : "Investigator"}</div>
+                        {x.note && <div className="mt-0.5 text-[12px] leading-relaxed text-mute">{x.note}</div>}
+                      </li>
+                    );
+                  })}
+                </ol>
               )}
             </div>
           )}
@@ -260,24 +287,24 @@ export default function RiskPanel({
       )}
 
       <Dialog open={confirmFreeze} onOpenChange={setConfirmFreeze}>
-        <DialogContent className="border-line bg-panel" data-testid="freeze-confirm-dialog">
+        <DialogContent className="border-0" data-testid="freeze-confirm-dialog">
           <DialogHeader>
-            <DialogTitle>Freeze this mule ring?</DialogTitle>
-            <DialogDescription className="text-mute">
-              {accountId} and {linked.length} linked ring account{linked.length === 1 ? "" : "s"} (connected within 2 hops by simulated transfers and flagged, under an open alert or on the same device) will be frozen. All outbound debits are blocked until an investigator releases them.
+            <DialogTitle className="tracking-display">Freeze this mule ring?</DialogTitle>
+            <DialogDescription className="leading-relaxed text-mute">
+              <span className="font-mono text-ink">{accountId}</span> and {linked.length} linked ring account{linked.length === 1 ? "" : "s"} (connected within 2 hops by simulated transfers and flagged, under an open alert or on the same device) will be frozen. All outbound debits are blocked until an investigator releases them.
             </DialogDescription>
             {linked.length > 0 && (
-              <div className="flex flex-wrap gap-1" data-testid="freeze-target-list">
+              <div className="flex flex-wrap gap-1.5 pt-1" data-testid="freeze-target-list">
                 {linked.map((t) => (
-                  <span key={t} className="rounded border border-[#A855F755] bg-[#A855F712] px-1.5 py-0.5 font-mono text-[10px] text-[#D8B4FE]">{t}</span>
+                  <span key={t} className="rounded-[5px] bg-[#A78BFA]/10 px-1.5 py-0.5 font-mono text-[11px] text-[#C4B5FD] shadow-[inset_0_0_0_1px_rgba(167,139,250,0.3)]">{t}</span>
                 ))}
               </div>
             )}
           </DialogHeader>
-          <DialogFooter className="border-line bg-panel">
-            <DialogClose render={<Button variant="outline" data-testid="freeze-cancel-button" />}>Cancel</DialogClose>
-            <Button data-testid="freeze-confirm-button" disabled={freezeLoading || freezeTargets.length === 0} className="bg-[#A855F7] text-white hover:bg-[#9333ea]" onClick={() => { setConfirmFreeze(false); onAction?.("freeze_ring"); }}>
-              <Lock className="size-3.5" /> Freeze {freezeCount} account{freezeCount === 1 ? "" : "s"}
+          <DialogFooter className="border-line bg-transparent">
+            <DialogClose render={<Button variant="outline" className="h-8 border-0 bg-transparent shadow-[inset_0_0_0_1px_var(--border-subtle)]" data-testid="freeze-cancel-button" />}>Cancel</DialogClose>
+            <Button data-testid="freeze-confirm-button" disabled={freezeLoading || freezeTargets.length === 0} className="h-8 bg-[#7C3AED] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] hover:bg-[#8B5CF6]" onClick={() => { setConfirmFreeze(false); onAction?.("freeze_ring"); }}>
+              <Lock className="size-3.5" /> Freeze <span className="tabular-nums">{freezeCount}</span> account{freezeCount === 1 ? "" : "s"}
             </Button>
           </DialogFooter>
         </DialogContent>
