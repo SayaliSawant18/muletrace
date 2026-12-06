@@ -225,9 +225,10 @@ class Engine:
             await self.load()
             return result
 
-    def enqueue(self, txns: list[dict[str, Any]]) -> None:
+    def enqueue(self, txns: list[dict[str, Any]], gen: Optional[int] = None) -> None:
+        gen = self.gen if gen is None else gen
         for t in sorted(txns, key=lambda t: t["timestamp"]):
-            self.queue.put_nowait((self.gen, t))
+            self.queue.put_nowait((gen, t))
 
     async def flush(self, timeout: float = 8.0) -> None:
         with suppress(asyncio.TimeoutError):
@@ -278,12 +279,27 @@ class Engine:
             writes.append(db[TRANSACTIONS].update_one({"txn_id": t["txn_id"]}, {"$set": {"ring_detected": True}}))
         self.latencies.append((time.perf_counter() - start) * 1000)  # engine speed, excludes DB round-trips
         if writes:
-            await asyncio.gather(*writes)
+            # return_exceptions: every sibling write finishes before the lock is released
+            results = await asyncio.gather(*writes, return_exceptions=True)
+            if any(isinstance(r, BaseException) for r in results):
+                logger.error("persistence failed on %s: %s", t.get("txn_id"),
+                             [r for r in results if isinstance(r, BaseException)])
+                await self._resync_alerts({t["from_account"], t["to_account"], *cycle_members})
         self.events_processed += 1
         self.event_seq += 1
         if time.monotonic() - self._last_prune > PRUNE_EVERY_S:
             self.graph.prune()
             self._last_prune = time.monotonic()
+
+    async def _resync_alerts(self, accs: set[str]) -> None:
+        """After a failed write, re-read these accounts' alerts so the cache never points at a missing row."""
+        for acc in accs:
+            self.alerts_cache.pop(acc, None)
+        with suppress(Exception):
+            async for a in db[ALERTS].find({"account_id": {"$in": list(accs)}}, {
+                    "_id": 0, "account_id": 1, "alert_id": 1, "tier": 1, "score": 1, "status": 1, "hold_until": 1}):
+                a["hold_until"] = aware(a["hold_until"]) if a.get("hold_until") else None
+                self.alerts_cache[a["account_id"]] = a
 
     def _score_account(self, acc: str, writes: list[Awaitable[Any]]) -> tuple[Optional[dict[str, Any]], str]:
         """Returns (features, CURRENT tier) for the account; queues its Mongo writes onto `writes`."""
@@ -421,6 +437,7 @@ def _sender_blocked(acc: str, now: datetime) -> bool:
 async def ingest_transactions(txns: list[dict[str, Any]]) -> int:
     if not txns:
         return 0
+    gen = engine.gen  # captured before the insert: a reset during the await makes this batch stale
     now = datetime.now(timezone.utc)
     docs = [Transaction(**t).model_dump() for t in txns]
     for d in docs:
@@ -428,7 +445,10 @@ async def ingest_transactions(txns: list[dict[str, Any]]) -> int:
             d["blocked"] = True
             engine.money_protected = round(engine.money_protected + d["amount"], 2)
     await db[TRANSACTIONS].insert_many([dict(d) for d in docs])  # insert_many adds _id to its own copies
-    engine.enqueue([d for d in docs if not d["blocked"]])  # blocked money never moved: keep it out of the graph
+    if engine.gen != gen:  # Reset Demo ran while inserting: drop this pre-reset batch
+        await db[TRANSACTIONS].delete_many({"txn_id": {"$in": [d["txn_id"] for d in docs]}})
+        return 0
+    engine.enqueue([d for d in docs if not d["blocked"]], gen)  # blocked money never moved: keep it out of the graph
     return len(docs)
 
 
