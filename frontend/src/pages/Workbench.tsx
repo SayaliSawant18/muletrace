@@ -234,6 +234,8 @@ export default function Workbench() {
               now={now}
               accountStatus={focusNode?.status}
               freezeTargets={freezeTargets}
+              freezeLoading={freezePreview.isFetching}
+              onFreezeOpen={() => freezePreview.refetch()}
               busy={actionMut.isPending || cashoutMut.isPending}
               error={!!detailError}
               onRetry={() => (sel?.alertId ? p.alertDetail.refetch() : p.features.refetch())}

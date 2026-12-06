@@ -217,7 +217,7 @@ async def attempt_cashout(account_id: str, lo: float = 15_000, hi: float = 35_00
 _PATTERNS = {"pass_through": _pass_through, "circular": _circular, "hub_spoke": _hub_spoke}
 
 
-_MIN_ACTIVE = {"pass_through": 8, "circular": 5, "hub_spoke": 18}
+_MIN_ACTIVE = {"pass_through": 8, "circular": 5, "hub_spoke": 11}  # active senders each pattern needs
 
 
 async def simulate(pattern: str) -> dict[str, Any]:

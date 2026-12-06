@@ -52,6 +52,8 @@ export default function RiskPanel({
   now,
   accountStatus,
   freezeTargets,
+  freezeLoading,
+  onFreezeOpen,
   busy,
   error,
   onRetry,
@@ -66,6 +68,8 @@ export default function RiskPanel({
   now: number;
   accountStatus?: string;
   freezeTargets: string[];
+  freezeLoading: boolean;
+  onFreezeOpen: () => void;
   busy: boolean;
   error: boolean;
   onRetry: () => void;
@@ -205,7 +209,7 @@ export default function RiskPanel({
                     data-testid={`triage-${a.key}-button`}
                     title={a.tip}
                     disabled={busy}
-                    onClick={() => (a.key === "freeze_ring" ? setConfirmFreeze(true) : onAction?.(a.key))}
+                    onClick={() => (a.key === "freeze_ring" ? (onFreezeOpen(), setConfirmFreeze(true)) : onAction?.(a.key))}
                     className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-[background-color,border-color,opacity] duration-150 hover:brightness-125 disabled:opacity-50 ${i === ACTIONS.length - 1 ? "col-span-2" : ""}`}
                     style={{ color: a.color, borderColor: `${a.color}40`, background: `${a.color}0d` }}
                   >
@@ -272,7 +276,7 @@ export default function RiskPanel({
           </DialogHeader>
           <DialogFooter className="border-line bg-panel">
             <DialogClose render={<Button variant="outline" data-testid="freeze-cancel-button" />}>Cancel</DialogClose>
-            <Button data-testid="freeze-confirm-button" className="bg-[#A855F7] text-white hover:bg-[#9333ea]" onClick={() => { setConfirmFreeze(false); onAction?.("freeze_ring"); }}>
+            <Button data-testid="freeze-confirm-button" disabled={freezeLoading || freezeTargets.length === 0} className="bg-[#A855F7] text-white hover:bg-[#9333ea]" onClick={() => { setConfirmFreeze(false); onAction?.("freeze_ring"); }}>
               <Lock className="size-3.5" /> Freeze {freezeCount} account{freezeCount === 1 ? "" : "s"}
             </Button>
           </DialogFooter>

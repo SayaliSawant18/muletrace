@@ -5,7 +5,7 @@ import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from db import ACCOUNTS, db
+from db import ACCOUNTS, TRANSACTIONS, db
 from models import Account
 from simulator.generator import backfill_benign, load_cache
 from simulator.indian_data import (
@@ -23,8 +23,22 @@ def _device() -> str:
     return "DEV-" + uuid.uuid4().hex[:8].upper()
 
 
+SEED_TXNS = 1500
+
+
+async def tag_legacy_seed() -> int:
+    """Pre-Phase-5 databases lack seed=true: tag the first-inserted benign backfill rows so Reset Demo keeps them."""
+    if await db[TRANSACTIONS].count_documents({"seed": True}, limit=1):
+        return 0
+    ids = [d["_id"] async for d in db[TRANSACTIONS].find({"source": "benign"}, {"_id": 1}).sort("_id", 1).limit(SEED_TXNS)]
+    if not ids:
+        return 0
+    return (await db[TRANSACTIONS].update_many({"_id": {"$in": ids}}, {"$set": {"seed": True}})).modified_count
+
+
 async def seed_if_empty() -> bool:
     if await db[ACCOUNTS].count_documents({}, limit=1):
+        await tag_legacy_seed()
         return False
 
     now = datetime.now(timezone.utc)
@@ -88,5 +102,5 @@ async def seed_if_empty() -> bool:
 
     await db[ACCOUNTS].insert_many(accounts)
     await load_cache()
-    await backfill_benign(1500)  # mule pool gets no benign activity (generator only uses benign accounts)
+    await backfill_benign(SEED_TXNS)  # mule pool gets no benign activity (generator only uses benign accounts)
     return True

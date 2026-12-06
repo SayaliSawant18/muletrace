@@ -131,7 +131,7 @@ async def test_restart_rebuilds_metrics(client):
 
 
 def test_simulation_rejected_when_mule_pool_frozen(client):
-    for _ in range(6):
+    for _ in range(15):
         res = client.post("/simulate/hub_spoke")
         if res.status_code == 409:
             assert "Reset the demo" in res.json()["detail"]
