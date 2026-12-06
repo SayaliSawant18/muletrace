@@ -1,4 +1,4 @@
-# MuleTrace — Real-Time Mule Account Detection
+# MuleDetect — Real-Time Mule Account Detection
 
 > *"We follow the money, not just the transaction, so mule networks are caught in minutes instead of after the money is gone."*
 
@@ -16,11 +16,11 @@
 
 | Resource | Link |
 |---|---|
-| **Live Web App** | https://muletrace-frontend.onrender.com |
-| **1-Click Auto-Demo** *(auto-starts stream & injects a Hub-and-Spoke ring)* | https://muletrace-frontend.onrender.com/?demo=1 |
-| **Live Backend API Health** | https://muletrace-backend-jwrz.onrender.com/api/health |
+| **Live Web App** | https://MuleDetect-frontend.onrender.com |
+| **1-Click Auto-Demo** *(auto-starts stream & injects a Hub-and-Spoke ring)* | https://MuleDetect-frontend.onrender.com/?demo=1 |
+| **Live Backend API Health** | https://MuleDetect-backend-jwrz.onrender.com/api/health |
 | **Demo Video (2 min, MP4)** | `<PASTE_GOOGLE_DRIVE_SHARE_LINK_HERE>` |
-| **GitHub Repository** | https://github.com/SayaliSawant18/muletrace |
+| **GitHub Repository** | https://github.com/SayaliSawant18/MuleDetect |
 
 > **Note on Render Free Tier:** If the backend has been idle for >15 minutes, the first API request may take ~40–50 seconds to wake up. Refresh once if you see `"Reconnecting to engine…"` on initial load.
 
@@ -38,11 +38,11 @@ Online financial fraud in India rarely stays inside the scammer's own account:
 
 ## 2. Our Solution
 
-**MuleTrace** is a network-first, real-time fraud detection engine and investigator workbench for Indian payment rails. Instead of judging isolated rupee amounts, it maintains a live directed account-to-account transaction graph, scores velocity and network topology in **< 1 ms**, explains every alert in plain English with exact rupee figures, and applies **graduated responses** that stop cash-outs without locking out legitimate customers.
+**MuleDetect** is a network-first, real-time fraud detection engine and investigator workbench for Indian payment rails. Instead of judging isolated rupee amounts, it maintains a live directed account-to-account transaction graph, scores velocity and network topology in **< 1 ms**, explains every alert in plain English with exact rupee figures, and applies **graduated responses** that stop cash-outs without locking out legitimate customers.
 
 ### Three Mule Typologies Detected
 
-| Pattern | How It Operates | How MuleTrace Catches It |
+| Pattern | How It Operates | How MuleDetect Catches It |
 |---|---|---|
 | **1. Rapid Pass-Through** | Victim transfers ₹40k–₹60k into a dormant/new mule; within 2–8 minutes, ≥80% is micro-split (`< ₹10,000`) to 4–5 new beneficiaries. | Pass-through ratio (`outflow / inflow`), sub-10-min dwell time, micro-split count, new-payee burst, dormancy/KYC context. |
 | **2. Circular Flow** | Stolen funds loop `A → B → C → D → A` across 3–5 time-ordered hops within ~10–20 minutes (with 1–3% skim per hop) to obscure origin. | Time-ordered directed cycle detection (`≤ 5 hops`, retention check) across the live NetworkX MultiDiGraph, implicating every account in the loop. |
@@ -60,7 +60,7 @@ Online financial fraud in India rarely stays inside the scammer's own account:
   - `HOLD` blocks only the suspect account's **outbound debits** for 15 minutes while inbound credits stay open.
   - **Test Outbound Cash-Out** button demonstrates real-time cash-out prevention (`BLOCKED` tag in live feed + **Money Protected ₹** KPI).
   - **Freeze Ring** previews and freezes every linked suspect account in the ring in one click, with a full **Audit Trail**.
-- **Impact & Analytics Dashboard:** Live comparison of **MuleTrace vs Static ₹50,000 Rule** (rings caught, mules flagged, false positives), tier distribution donut, real-time scoring latency chart vs `50 ms SLA Target`, and **Money Protected**.
+- **Impact & Analytics Dashboard:** Live comparison of **MuleDetect vs Static ₹50,000 Rule** (rings caught, mules flagged, false positives), tier distribution donut, real-time scoring latency chart vs `50 ms SLA Target`, and **Money Protected**.
 - **RBI / FIU-IND Ready Evidence Packet:** One-click downloadable printable HTML & JSON STR/SAR dossier containing account profile, risk score, plain-English reasons, subgraph edges, and full audit trail.
 
 ---
@@ -125,7 +125,7 @@ Every transaction updates the live graph and scores both counterparties across a
 
 Verified end-to-end (`22 / 22` automated checks passed) on the live Render + MongoDB Atlas deployment:
 
-| Metric | MuleTrace | Static `> ₹50,000` Rule |
+| Metric | MuleDetect | Static `> ₹50,000` Rule |
 |---|---|---|
 | **Simulated Mule Rings Detected** | **3 / 3 (100%)** *(Pass-Through, Circular, Hub-and-Spoke)* | 0 / 3 (0%) |
 | **False Positives on Benign Traffic** | **0** | 2 |
@@ -157,20 +157,20 @@ All endpoints are served under `/api`:
 | `GET` | `/api/accounts/{account_id}/features` | Current extracted velocity/graph features & score breakdown |
 | `POST` | `/api/accounts/{account_id}/attempt-cashout` | Test outbound debit on a held/frozen account to verify real-time blocking |
 | `GET` | `/api/transactions/recent` | Latest transactions with sender/receiver names and `blocked` status |
-| `GET` | `/api/metrics` | Latency stats, `latency_history`, `money_protected`, and MuleTrace vs Static Rule comparison |
+| `GET` | `/api/metrics` | Latency stats, `latency_history`, `money_protected`, and MuleDetect vs Static Rule comparison |
 | `GET` | `/api/stats/basic` | Database account, transaction, and ring counts |
 
 ---
 
 ## 8. Quick Demo Walkthrough
 
-1. Open **https://muletrace-frontend.onrender.com** *(or open **https://muletrace-frontend.onrender.com/?demo=1** to auto-run steps 2–3)*.
+1. Open **https://MuleDetect-frontend.onrender.com** *(or open **https://MuleDetect-frontend.onrender.com/?demo=1** to auto-run steps 2–3)*.
 2. Click **`▶ Start Live Stream`** to watch live synthetic Indian UPI/IMPS transactions flow across the bottom feed.
 3. Click **`⚡ Simulate Mule Ring`** (or pick `Rapid Pass-Through`, `Circular Flow`, or `Hub-and-Spoke` from the dropdown).
 4. Within ~1 second, the highest-risk alert auto-selects: inspect the **2D interactive network graph**, the **0–100 risk gauge**, and the **plain-English evidence reasons**.
 5. Click **`Hold 15m`**, then click **`🛡 Test Outbound Cash-Out`** — watch the attempted outbound transfer get **`BLOCKED`** in red and **`Money Protected`** rise immediately.
 6. Click **`Freeze Ring`** to freeze all linked mule accounts in one click (nodes turn purple; Audit Trail records the action), and click **`📄 Evidence Packet`** to download the printable STR report.
-7. Switch to **`Impact & Analytics`** to compare **MuleTrace vs Static ₹50,000 Rule** and inspect the sub-millisecond scoring latency chart.
+7. Switch to **`Impact & Analytics`** to compare **MuleDetect vs Static ₹50,000 Rule** and inspect the sub-millisecond scoring latency chart.
 
 ---
 
@@ -184,7 +184,7 @@ All endpoints are served under `/api`:
 ### 1. Backend (FastAPI)
 ```bash
 cd backend
-cp .env.example .env   # set MONGO_URL, DB_NAME=muletrace, CORS_ORIGINS=*
+cp .env.example .env   # set MONGO_URL, DB_NAME=MuleDetect, CORS_ORIGINS=*
 pip install -r requirements.txt
 uvicorn server:app --reload --port 8000
 ```
@@ -203,7 +203,7 @@ yarn dev
 ```
 
 ### One-Click Deployment (Render + MongoDB Atlas)
-This repository includes a [`render.yaml`](render.yaml) Blueprint configuring both `muletrace-backend` (Python Web Service) and `muletrace-frontend` (Static Site):
+This repository includes a [`render.yaml`](render.yaml) Blueprint configuring both `MuleDetect-backend` (Python Web Service) and `MuleDetect-frontend` (Static Site):
 1. Create a free MongoDB Atlas M0 cluster and allow network access `0.0.0.0/0`.
 2. In Render → **New + → Blueprint** → connect this repository → paste your `mongodb+srv://...` URI as `MONGO_URL` → Deploy.
 
@@ -223,7 +223,7 @@ This repository includes a [`render.yaml`](render.yaml) Blueprint configuring bo
 
 ## 11. Built with Emergent AI & Pre-Existing Code Disclosure
 
-- **Development Platform:** All MuleTrace application code (backend FastAPI engine, NetworkX graph detector, synthetic Indian payment simulator, React + TypeScript investigator workbench, automated tests, and deployment configuration) was built using **Emergent AI** during **YuktiCart Presents: Builders' Sprint 2026** (6–7 December 2026).
+- **Development Platform:** All MuleDetect application code (backend FastAPI engine, NetworkX graph detector, synthetic Indian payment simulator, React + TypeScript investigator workbench, automated tests, and deployment configuration) was built using **Emergent AI** during **YuktiCart Presents: Builders' Sprint 2026** (6–7 December 2026).
 - **Pre-Existing Code / Resources Disclosure:** No pre-existing application code was reused. The project uses only Emergent AI's blank full-stack project template and standard open-source libraries declared in `backend/requirements.txt` and `frontend/package.json`. Other AI tools were used strictly for research, planning, documentation, and verification in accordance with competition rules.
 
 ---
