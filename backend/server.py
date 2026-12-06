@@ -8,7 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from starlette.middleware.cors import CORSMiddleware
 
 ROOT_DIR = Path(__file__).parent
@@ -54,6 +55,16 @@ async def root():
 @api_router.get("/health", response_model=HealthResponse)
 async def health():
     return HealthResponse(status="ok", service="MuleTrace", time=datetime.now(timezone.utc).isoformat())
+
+
+DEMO_VIDEO = "/tmp/demo_video/MuleTrace_Demo_2026.mp4"  # temporary: hackathon demo download (not in git)
+
+
+@api_router.get("/demo-video")
+async def demo_video():
+    if not os.path.isfile(DEMO_VIDEO):
+        raise HTTPException(status_code=404, detail="Demo video not generated yet")
+    return FileResponse(DEMO_VIDEO, media_type="video/mp4", filename="MuleTrace_Demo_2026.mp4")
 
 
 api_router.include_router(stream_router.router)
