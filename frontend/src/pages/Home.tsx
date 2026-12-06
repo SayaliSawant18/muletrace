@@ -1,13 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Activity, ShieldAlert } from "lucide-react";
 import { apiGet } from "@/lib/api";
-
-// Mirrors HealthResponse in backend/models.py
-interface HealthResponse {
-  status: string;
-  service: string;
-  time: string;
-}
+import type { HealthResponse } from "@/lib/types";
 
 export default function Home() {
   const { data, isError, isLoading } = useQuery({

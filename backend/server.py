@@ -16,13 +16,23 @@ load_dotenv(ROOT_DIR / ".env")
 
 from db import client, ensure_indexes  # noqa: E402
 from models import HealthResponse  # noqa: E402
+from routers import data, simulate, stream as stream_router  # noqa: E402
+from simulator.generator import load_cache  # noqa: E402
+from simulator.seed import seed_if_empty  # noqa: E402
+from simulator.stream import stream  # noqa: E402
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.index_task = asyncio.create_task(ensure_indexes())
-    # Later phases: start simulator + pipeline asyncio tasks here.
+    if await seed_if_empty():
+        logger.info("Seeded MuleTrace accounts + benign backfill")
+    await load_cache()
     yield
+    await stream.stop("server shutdown")
     app.state.index_task.cancel()
     with suppress(asyncio.CancelledError):
         await app.state.index_task
@@ -43,6 +53,10 @@ async def health():
     return HealthResponse(status="ok", service="MuleTrace", time=datetime.now(timezone.utc).isoformat())
 
 
+api_router.include_router(stream_router.router)
+api_router.include_router(simulate.router)
+api_router.include_router(data.router)
+
 app.include_router(api_router)
 
 app.add_middleware(
@@ -52,6 +66,3 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
-logger = logging.getLogger(__name__)

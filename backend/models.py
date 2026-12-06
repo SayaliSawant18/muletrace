@@ -1,9 +1,139 @@
-"""Pydantic v2 models for MuleTrace (transactions, accounts, alerts) — filled in later phases."""
+"""Pydantic v2 models for MuleTrace. Mirrored by frontend/src/lib/types.ts — keep in sync."""
 
-from pydantic import BaseModel
+import uuid
+from datetime import datetime
+from typing import Any, Literal, Optional
+
+from pydantic import BaseModel, Field
+
+AccountType = Literal["savings", "current", "merchant"]
+KycLevel = Literal["full", "minimal"]
+AccountStatus = Literal["active", "held", "frozen"]
+Tier = Literal["NORMAL", "MONITOR", "HOLD", "ESCALATE"]
+Channel = Literal["UPI", "IMPS", "NEFT"]
+TxnSource = Literal["benign", "sim_pass_through", "sim_circular", "sim_hub_spoke"]
+AlertStatus = Literal["OPEN", "MONITORING", "HELD", "ESCALATED", "FROZEN", "CLEARED"]
+Pattern = Literal["pass_through", "circular", "hub_spoke"]
 
 
 class HealthResponse(BaseModel):
     status: str
     service: str
     time: str
+
+
+# ---------- accounts ----------
+class AccountPublic(BaseModel):
+    account_id: str
+    holder_name: str
+    upi_id: str
+    account_type: AccountType
+    created_at: datetime
+    last_active_at: datetime
+    kyc_level: KycLevel
+    device_id: str
+    is_dormant: bool
+    is_new: bool
+    status: AccountStatus = "active"
+    risk_score: int = 0
+    tier: Tier = "NORMAL"
+
+
+class Account(AccountPublic):
+    """Stored shape. is_mule_truth is hidden ground truth — never returned by the API."""
+
+    is_mule_truth: bool = False
+
+
+# ---------- transactions ----------
+class Transaction(BaseModel):
+    txn_id: str = Field(default_factory=lambda: "TXN-" + uuid.uuid4().hex[:12].upper())
+    from_account: str
+    to_account: str
+    amount: float
+    channel: Channel
+    timestamp: datetime
+    device_id: str
+    is_new_beneficiary: bool = False
+    source: TxnSource = "benign"
+    ring_id: Optional[str] = None
+    blocked: bool = False
+
+
+class TransactionView(Transaction):
+    from_name: Optional[str] = None
+    to_name: Optional[str] = None
+
+
+# ---------- alerts / actions ----------
+class Subgraph(BaseModel):
+    nodes: list[dict[str, Any]] = Field(default_factory=list)
+    edges: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class Alert(BaseModel):
+    alert_id: str = Field(default_factory=lambda: "ALT-" + uuid.uuid4().hex[:10].upper())
+    account_id: str
+    score: int
+    tier: Tier
+    patterns: list[str] = Field(default_factory=list)
+    reasons: list[str] = Field(default_factory=list)
+    summary: str = ""
+    subgraph: Subgraph = Field(default_factory=Subgraph)
+    status: AlertStatus = "OPEN"
+    hold_until: Optional[datetime] = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class Action(BaseModel):
+    alert_id: Optional[str] = None
+    account_id: str
+    action: str
+    actor: Literal["auto", "investigator"]
+    note: str = ""
+    at: datetime
+
+
+# ---------- API responses ----------
+class StreamStatus(BaseModel):
+    running: bool
+    events_emitted: int
+    started_at: Optional[datetime] = None
+    last_heartbeat_at: Optional[datetime] = None
+    stopped_reason: Optional[str] = None
+
+
+class HeartbeatResponse(BaseModel):
+    ok: bool
+    time: datetime
+    stream_running: bool
+
+
+class SimulateResult(BaseModel):
+    pattern: Pattern
+    ring_id: str
+    accounts_involved: list[str]
+    transactions_created: int
+
+
+class ResetResult(BaseModel):
+    alerts_deleted: int
+    actions_deleted: int
+    transactions_deleted: int
+    accounts_reset: int
+    stream_stopped: bool
+
+
+class AccountDetail(BaseModel):
+    account: AccountPublic
+    transactions: list[TransactionView]
+
+
+class BasicStats(BaseModel):
+    accounts: int
+    transactions: int
+    benign_transactions: int
+    simulated_transactions: int
+    simulated_rings: int
+    rings_by_pattern: dict[str, int]
