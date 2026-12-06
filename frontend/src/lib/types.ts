@@ -41,6 +41,7 @@ export interface Transaction {
   source: TxnSource;
   ring_id: string | null;
   blocked: boolean;
+  seed: boolean;
 }
 
 export interface TransactionView extends Transaction {
@@ -199,6 +200,12 @@ export type TriageAction = "monitor" | "hold" | "escalate" | "freeze_ring" | "cl
 export interface ActionResult {
   alert: AlertView;
   frozen_accounts: string[];
+}
+
+export interface FreezePreview {
+  alert_id: string;
+  account_id: string;
+  targets: string[];
 }
 
 export interface CashoutResult {

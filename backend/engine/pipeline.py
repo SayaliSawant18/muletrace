@@ -27,6 +27,7 @@ STATIC_THRESHOLD = 50_000
 HOLD_MINUTES = 15
 TIER_STATUS = {"MONITOR": "MONITORING", "HOLD": "HELD", "ESCALATE": "ESCALATED"}
 MANUAL_FINAL = {"FROZEN", "CLEARED"}
+OPEN_STATUSES = {"OPEN", "MONITORING", "HELD", "ESCALATED"}
 PRUNE_EVERY_S = 30
 EXPIRY_EVERY_S = 15
 
@@ -57,12 +58,15 @@ class Engine:
         g = TxnGraph()
         g.set_accounts(await db[ACCOUNTS].find({}, {"_id": 0}).to_list(None))
         since = datetime.now(timezone.utc) - timedelta(hours=24)
+        self.graph = g  # _track_baseline reads the new graph
         async for t in db[TRANSACTIONS].find({"timestamp": {"$gte": since}}, {"_id": 0}).sort("timestamp", 1):
+            if t.get("ring_id"):  # ring membership includes blocked attempts
+                self.ring_accounts[t["ring_id"]].update((t["from_account"], t["to_account"]))
             if t.get("blocked"):
                 continue  # blocked money never moved
             g.add_txn(t)
-            if t.get("ring_id"):
-                self.ring_accounts[t["ring_id"]].update((t["from_account"], t["to_account"]))
+            if not t.get("seed"):
+                self._track_baseline(t)  # static ₹50k rule replays on the same live events it saw before
         # restore live hold expiry times into the account cache
         async for a in db[ALERTS].find({"hold_until": {"$ne": None}}, {"account_id": 1, "hold_until": 1}):
             if a["account_id"] in g.accounts:
@@ -71,12 +75,10 @@ class Engine:
             [{"$match": {"blocked": True}}, {"$group": {"_id": None, "s": {"$sum": "$amount"}}}]
         ).to_list(1)
         self.money_protected = round(agg[0]["s"], 2) if agg else 0.0
-        # survive restarts: a stored ring counts as caught if a member already sits at HOLD+
-        self.mt_rings_detected = {
-            r for r, members in self.ring_accounts.items()
-            if any(TIER_RANK[g.accounts.get(a, {}).get("tier", "NORMAL")] >= TIER_RANK["HOLD"] for a in members)
-        }
-        self.graph = g
+        self.events_processed = self.event_seq = await db[TRANSACTIONS].count_documents(
+            {"seed": {"$ne": True}, "blocked": {"$ne": True}})
+        # only rings whose own activity pushed a member to HOLD+ (marked on the txn at detection time)
+        self.mt_rings_detected = set(await db[TRANSACTIONS].distinct("ring_id", {"ring_detected": True}))
         self._drain()  # DB is the source of truth; anything queued before load is already in the graph
 
     def _drain(self) -> None:
@@ -165,23 +167,42 @@ class Engine:
             elif action == "clear":
                 await set_state(acc, "CLEARED", "active", None, "CLEAR_FALSE_POSITIVE", note or "Cleared as false positive")
             elif action == "freeze_ring":
-                sub = self.graph.build_subgraph(acc, hops=2)
-                ids = [n["id"] for n in sub["nodes"]]
-                open_ids = {a["account_id"] async for a in db[ALERTS].find(
-                    {"account_id": {"$in": ids}, "status": {"$in": ["OPEN", "MONITORING", "HELD", "ESCALATED"]}},
-                    {"account_id": 1})}
-                focus_dev = meta.get("device_id")
-                # same phone counts only for a direct counterparty that moved suspicious (non-benign) money
-                direct = {e["target"] if e["source"] == acc else e["source"] for e in sub["edges"]
-                          if acc in (e["source"], e["target"]) and e.get("source_type", "benign") != "benign"}
-                targets = [acc] + [n["id"] for n in sub["nodes"] if n["id"] != acc and (
-                    n["tier"] in ("HOLD", "ESCALATE") or n["id"] in open_ids
-                    or (focus_dev and n.get("device_id") == focus_dev and n["id"] in direct))]
+                targets = await self.freeze_targets(acc)
                 for aid in targets:
                     await set_state(aid, "FROZEN", "frozen", None, "FREEZE_RING",
                                     note or (f"Frozen as part of ring around {acc}" if aid == acc else f"Linked account {aid} frozen with ring around {acc}"))
                     frozen.append(aid)
             return frozen
+
+    async def freeze_targets(self, acc: str) -> list[str]:
+        """Exact Freeze Ring set (shared by preview + action): focus + accounts within 2 hops over
+        simulated/suspicious transfers (any time in the live graph) that are flagged (MONITOR+ tier or an
+        open alert) or share the focus device. Benign-only links, CLEARED and already-frozen accounts excluded."""
+        G, accts = self.graph.G, self.graph.accounts
+        if acc not in G:
+            return [acc]
+        seen, frontier = {acc}, [acc]
+        for _ in range(2):
+            nxt = []
+            for n in frontier:
+                links = [(v, d) for _, v, d in G.out_edges(n, data=True)] + [(u, d) for u, _, d in G.in_edges(n, data=True)]
+                for m, d in links:
+                    if m not in seen and d.get("source", "benign") != "benign":
+                        seen.add(m)
+                        nxt.append(m)
+            frontier = nxt
+        cand = seen - {acc}
+        status = {a["account_id"]: a["status"] async for a in db[ALERTS].find(
+            {"account_id": {"$in": list(cand)}}, {"account_id": 1, "status": 1})}
+        dev = accts.get(acc, {}).get("device_id")
+        out = [acc]
+        for n in sorted(cand):
+            m = accts.get(n, {})
+            if status.get(n) == "CLEARED" or m.get("status") == "frozen":
+                continue
+            if m.get("tier", "NORMAL") != "NORMAL" or status.get(n) in OPEN_STATUSES or (dev and m.get("device_id") == dev):
+                out.append(n)
+        return out
 
     async def reset(self) -> None:
         async with self.lock:
@@ -235,8 +256,9 @@ class Engine:
             _, tier = await self._score_account(acc)
             hold_now |= TIER_RANK[tier] >= TIER_RANK["HOLD"]
         # a ring counts as detected only if THIS ring's activity pushed a member to HOLD+ (not a stale peak)
-        if hold_now and t.get("ring_id"):
+        if hold_now and t.get("ring_id") and t["ring_id"] not in self.mt_rings_detected:
             self.mt_rings_detected.add(t["ring_id"])
+            await db[TRANSACTIONS].update_one({"txn_id": t["txn_id"]}, {"$set": {"ring_detected": True}})
         self.latencies.append((time.perf_counter() - start) * 1000)
         self.events_processed += 1
         self.event_seq += 1

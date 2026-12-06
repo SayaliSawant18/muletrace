@@ -99,7 +99,7 @@ async def backfill_benign(n: int = 1500) -> int:
     txns: list[Txn] = []
     while len(txns) < n:
         txns += gen_benign(now - timedelta(seconds=random.uniform(60, 86400)))
-    return await ingest_transactions(txns[:n])
+    return await ingest_transactions([{**t, "seed": True} for t in txns[:n]])
 
 
 # ---------------- mule rings ----------------

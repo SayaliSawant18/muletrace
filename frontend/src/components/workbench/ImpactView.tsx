@@ -48,6 +48,7 @@ export default function ImpactView({ m }: { m?: Metrics }) {
     { name: "HOLD", value: m.alerts_by_tier.HOLD ?? 0, color: "#F59E0B" },
     { name: "MONITOR", value: m.alerts_by_tier.MONITOR ?? 0, color: "#3B82F6" },
   ];
+  const tierSlices = tiers.filter((t) => t.value > 0); // zero slices + padding render as a broken arc
   const totalAlerts = tiers.reduce((s, t) => s + t.value, 0);
 
   return (
@@ -79,8 +80,8 @@ export default function ImpactView({ m }: { m?: Metrics }) {
           ) : (
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
-                <Pie data={tiers} dataKey="value" nameKey="name" innerRadius="55%" outerRadius="80%" paddingAngle={3} stroke="#10182B" isAnimationActive={false}>
-                  {tiers.map((t) => <Cell key={t.name} fill={t.color} />)}
+                <Pie data={tierSlices} dataKey="value" nameKey="name" innerRadius="55%" outerRadius="80%" startAngle={90} endAngle={-270} paddingAngle={tierSlices.length > 1 ? 3 : 0} stroke="#10182B" isAnimationActive={false}>
+                  {tierSlices.map((t) => <Cell key={t.name} fill={t.color} />)}
                 </Pie>
                 <Tooltip {...tip} itemStyle={{ color: "#E8EDF5" }} />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
@@ -116,8 +117,8 @@ export default function ImpactView({ m }: { m?: Metrics }) {
         <Card title="Why merchants & salaries stay unflagged" testId="callout-false-positive">
           <div className="space-y-2 text-[12px] leading-relaxed text-ink">
             <p className="flex gap-2"><Sparkles className="mt-0.5 size-3.5 shrink-0 text-[#22C55E]" /><span>A kirana store receiving 20 small UPI payments only scores fan-in (+10). The money <em>stays</em>, so there is no pass-through, dwell or payee burst.</span></p>
-            <p className="flex gap-2"><Sparkles className="mt-0.5 size-3.5 shrink-0 text-[#22C55E]" />A ₹65,000 salary credit that isn't forwarded within minutes scores 0, while the static ₹50k rule flags both employer and employee.</p>
-            <p className="flex gap-2"><Sparkles className="mt-0.5 size-3.5 shrink-0 text-[#22C55E]" />Dormancy and new-account points only count alongside a behavioural signal, and graduated tiers mean MONITOR never touches the customer.</p>
+            <p className="flex gap-2"><Sparkles className="mt-0.5 size-3.5 shrink-0 text-[#22C55E]" /><span>A ₹65,000 salary credit that isn't forwarded within minutes scores 0, while the static ₹50k rule flags both employer and employee.</span></p>
+            <p className="flex gap-2"><Sparkles className="mt-0.5 size-3.5 shrink-0 text-[#22C55E]" /><span>Dormancy and new-account points only count alongside a behavioural signal, and graduated tiers mean MONITOR never touches the customer.</span></p>
           </div>
         </Card>
       </div>

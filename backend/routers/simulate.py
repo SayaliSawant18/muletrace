@@ -25,8 +25,8 @@ async def demo_reset():
     stopped = await stream.stop("stopped by demo reset")
     alerts = await db[ALERTS].delete_many({})
     actions = await db[ACTIONS].delete_many({})
-    # simulated traffic plus any blocked attempts, so Money Protected truly restarts at 0
-    txns = await db[TRANSACTIONS].delete_many({"$or": [{"source": {"$ne": "benign"}}, {"blocked": True}]})
+    # back to the seeded baseline: removes simulated rings, live stream traffic and blocked attempts
+    txns = await db[TRANSACTIONS].delete_many({"seed": {"$ne": True}})
     accts = await db[ACCOUNTS].update_many({}, {"$set": {"status": "active", "risk_score": 0, "tier": "NORMAL"}})
     await engine.reset()  # rebuild graph from remaining benign txns; clear latency/detection/static counters
     return ResetResult(

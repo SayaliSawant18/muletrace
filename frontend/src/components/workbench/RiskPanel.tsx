@@ -51,7 +51,7 @@ export default function RiskPanel({
   name,
   now,
   accountStatus,
-  freezeCount,
+  freezeTargets,
   busy,
   error,
   onRetry,
@@ -65,7 +65,7 @@ export default function RiskPanel({
   name?: string | null;
   now: number;
   accountStatus?: string;
-  freezeCount: number;
+  freezeTargets: string[];
   busy: boolean;
   error: boolean;
   onRetry: () => void;
@@ -74,6 +74,8 @@ export default function RiskPanel({
   onEvidence?: (kind: "html" | "json") => void;
 }) {
   const [confirmFreeze, setConfirmFreeze] = useState(false);
+  const freezeCount = Math.max(1, freezeTargets.length);
+  const linked = freezeTargets.filter((t) => t !== accountId);
   const [auditOpen, setAuditOpen] = useState(true);
   const src = alert ?? report;
   const f: Features | undefined = alert?.features ?? report?.features;
@@ -117,7 +119,13 @@ export default function RiskPanel({
           )
         }
       />
-      {accountId && error ? (
+      {accountId && error && src && (
+        <div className="mx-3 mt-2 flex items-center justify-between gap-2 rounded-md border border-[#F59E0B55] bg-[#F59E0B12] px-2.5 py-1.5 text-[11px] text-[#F59E0B]" data-testid="risk-panel-stale-warning">
+          <span>Refresh failed. Showing last loaded details.</span>
+          <button data-testid="risk-panel-stale-retry-button" onClick={onRetry} className="rounded border border-line bg-elev px-2 py-0.5 text-[11px] text-ink transition-colors duration-150 hover:bg-panel">Retry</button>
+        </div>
+      )}
+      {accountId && error && !src ? (
         <div className="m-3 rounded-md border border-[#EF444455] bg-[#EF444412] p-3 text-[12px] text-ink" data-testid="risk-panel-error">
           Couldn't load this account's risk details.
           <button data-testid="risk-panel-retry-button" onClick={onRetry} className="ml-2 rounded border border-line bg-elev px-2 py-0.5 text-[11px] hover:bg-panel">Retry</button>
@@ -252,8 +260,15 @@ export default function RiskPanel({
           <DialogHeader>
             <DialogTitle>Freeze this mule ring?</DialogTitle>
             <DialogDescription className="text-mute">
-              {accountId} and {Math.max(0, freezeCount - 1)} linked high-risk account{freezeCount - 1 === 1 ? "" : "s"} (HOLD/ESCALATE tier, open alerts or the same device) will be frozen. All outbound debits are blocked until an investigator releases them.
+              {accountId} and {linked.length} linked ring account{linked.length === 1 ? "" : "s"} (connected within 2 hops by simulated transfers and flagged, under an open alert or on the same device) will be frozen. All outbound debits are blocked until an investigator releases them.
             </DialogDescription>
+            {linked.length > 0 && (
+              <div className="flex flex-wrap gap-1" data-testid="freeze-target-list">
+                {linked.map((t) => (
+                  <span key={t} className="rounded border border-[#A855F755] bg-[#A855F712] px-1.5 py-0.5 font-mono text-[10px] text-[#D8B4FE]">{t}</span>
+                ))}
+              </div>
+            )}
           </DialogHeader>
           <DialogFooter className="border-line bg-panel">
             <DialogClose render={<Button variant="outline" data-testid="freeze-cancel-button" />}>Cancel</DialogClose>

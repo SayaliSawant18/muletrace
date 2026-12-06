@@ -65,3 +65,15 @@ explanations (no LLM), INR, curated Indian names (simulator/indian_data.py). No 
 
 ## Data
 - 225 accounts (150 savings, 30 current incl. 10 employers, 20 merchants, 25 hidden mule pool), 1,500 benign backfill.
+
+## Phase 5 — hardening
+- Freeze Ring set = Engine.freeze_targets(acc): focus + accounts within 2 hops over non-benign (simulated) edges anywhere in the 24h graph,
+  that are MONITOR+ tier, have an open alert, or share the focus device; CLEARED / already-frozen excluded.
+  GET /api/alerts/{id}/freeze-preview -> {alert_id, account_id, targets}; the confirm dialog lists exactly these.
+- Audit trail (alert detail + evidence) shows only actions whose account_id == the alert's account (one FREEZE_RING per frozen account).
+- Transactions carry seed=true for the 1,500 backfill rows. Reset deletes every non-seed txn (stream, sims, blocked).
+- Restart rebuild: events_processed = non-seed non-blocked txns; static baseline replayed on non-seed txns; rings_simulated from ring_ids
+  (incl. blocked); rings_detected = distinct ring_id with ring_detected=true (set on the txn whose processing pushed a member to HOLD+).
+- Simulations return 409 when too few active mules remain (pass_through 8, circular 5, hub_spoke 18).
+- ?demo=1 auto-starts the stream and injects hub_spoke after 2s, once per page load.
+- Risk panel: refresh failure with cached data shows an amber "Refresh failed" banner + Retry; with no data a full error + Retry.

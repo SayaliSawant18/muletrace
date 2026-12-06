@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { WifiOff } from "lucide-react";
 import { apiGet, apiPost } from "@/lib/api";
@@ -8,6 +8,7 @@ import type {
   AlertView,
   CashoutResult,
   EvidencePacket,
+  FreezePreview,
   ResetResult,
   SimulateResult,
   StreamStatus,
@@ -37,7 +38,7 @@ const ACTION_TOAST: Record<Exclude<TriageAction, "freeze_ring">, string> = {
   escalate: "Escalated to fraud operations",
   clear: "Cleared as false positive",
 };
-const RESOLVED = new Set(["FROZEN", "CLEARED"]);
+let demoStarted = false; // ?demo=1 auto-play runs once per page load
 
 export default function Workbench() {
   const qc = useQueryClient();
@@ -65,6 +66,15 @@ export default function Workbench() {
   }, [alerts, sel]);
 
   const refreshAll = () => qc.invalidateQueries();
+
+  // exact accounts Freeze Ring would freeze (same rule the backend applies)
+  const freezePreview = useQuery({
+    queryKey: ["freeze-preview", sel?.alertId],
+    queryFn: () => apiGet<FreezePreview>(`/alerts/${sel?.alertId}/freeze-preview`),
+    enabled: !!sel?.alertId,
+    refetchInterval: 3000,
+    retry: false,
+  });
 
   const streamMut = useMutation({
     mutationFn: () => apiPost<StreamStatus>(streaming ? "/stream/stop" : "/stream/start"),
@@ -155,6 +165,16 @@ export default function Workbench() {
     }
   };
 
+  // ?demo=1: start the live stream, then inject a hub-and-spoke ring 2s later
+  useEffect(() => {
+    if (demoStarted || new URLSearchParams(window.location.search).get("demo") !== "1") return;
+    demoStarted = true;
+    apiPost<StreamStatus>("/stream/start")
+      .then((s) => qc.setQueryData(["stream"], s))
+      .catch(() => toast.error("Could not start the live stream"));
+    setTimeout(() => simMut.mutate("hub_spoke"), 2000);
+  }, [qc, simMut]);
+
   const selectAccount = (id: string) => {
     const a = alerts.find((x) => x.account_id === id);
     setSel({ accountId: id, alertId: a?.alert_id ?? null });
@@ -163,11 +183,8 @@ export default function Workbench() {
   const nodes = p.graph.data?.nodes ?? [];
   const focusNode = nodes.find((n) => n.is_focus);
   const focusName = focusNode?.name ?? alerts.find((a) => a.account_id === sel?.accountId)?.holder_name;
-  const openIds = new Set(alerts.filter((a) => !RESOLVED.has(a.status)).map((a) => a.account_id));
-  const freezeCount = focusNode
-    ? 1 + nodes.filter((n) => !n.is_focus && (n.tier === "HOLD" || n.tier === "ESCALATE" || openIds.has(n.id) || n.device_id === focusNode.device_id)).length
-    : 1;
-  const detailError = sel?.alertId ? p.alertDetail.isError && !p.alertDetail.data : p.features.isError && !p.features.data;
+  const freezeTargets = freezePreview.data?.alert_id === sel?.alertId ? (freezePreview.data?.targets ?? []) : [];
+  const detailError = sel?.alertId ? p.alertDetail.isError : p.features.isError;
 
   return (
     <div className="flex h-svh flex-col overflow-hidden bg-canvas text-ink" data-testid="workbench">
@@ -216,7 +233,7 @@ export default function Workbench() {
               name={focusName}
               now={now}
               accountStatus={focusNode?.status}
-              freezeCount={freezeCount}
+              freezeTargets={freezeTargets}
               busy={actionMut.isPending || cashoutMut.isPending}
               error={!!detailError}
               onRetry={() => (sel?.alertId ? p.alertDetail.refetch() : p.features.refetch())}

@@ -12,7 +12,7 @@ from engine.pipeline import engine
 from engine.scorer import score
 from models import (
     AccountPublic, Action, ActionRequest, ActionResult, AlertStatus, AlertView, CashoutResult, EvidencePacket,
-    FeatureReport, Subgraph, Tier,
+    FeatureReport, FreezePreview, Subgraph, Tier,
 )
 from simulator.generator import attempt_cashout
 
@@ -27,8 +27,11 @@ async def _views(docs: list[dict], recent: Optional[int]) -> list[AlertView]:
             {"account_id": {"$in": ids}}, {"_id": 0, "account_id": 1, "holder_name": 1, "upi_id": 1, "account_type": 1}
         )
     }
+    owner = {d["alert_id"]: d["account_id"] for d in docs}
     acts: dict[str, list[Action]] = {}
-    async for a in db[ACTIONS].find({"alert_id": {"$in": [d["alert_id"] for d in docs]}}, {"_id": 0}).sort("at", -1):
+    async for a in db[ACTIONS].find({"alert_id": {"$in": list(owner)}}, {"_id": 0}).sort("at", -1):
+        if a["account_id"] != owner[a["alert_id"]]:
+            continue  # linked-account entries (e.g. ring freeze) belong to that account's own trail
         lst = acts.setdefault(a["alert_id"], [])
         if recent is None or len(lst) < recent:
             lst.append(Action(**a))
@@ -71,13 +74,23 @@ async def alert_action(alert_id: str, body: ActionRequest):
     return ActionResult(alert=(await _views([doc], recent=None))[0], frozen_accounts=frozen)
 
 
+@router.get("/alerts/{alert_id}/freeze-preview", response_model=FreezePreview)
+async def freeze_preview(alert_id: str):
+    doc = await db[ALERTS].find_one({"alert_id": alert_id}, {"account_id": 1})
+    if not doc:
+        raise HTTPException(status_code=404, detail="alert not found")
+    return FreezePreview(alert_id=alert_id, account_id=doc["account_id"],
+                         targets=await engine.freeze_targets(doc["account_id"]))
+
+
 @router.get("/alerts/{alert_id}/evidence", response_model=EvidencePacket)
 async def alert_evidence(alert_id: str):
     doc = await db[ALERTS].find_one({"alert_id": alert_id}, {"_id": 0})
     if not doc:
         raise HTTPException(status_code=404, detail="alert not found")
     acct = await db[ACCOUNTS].find_one({"account_id": doc["account_id"]}, {"_id": 0, "is_mule_truth": 0})
-    trail = [Action(**a) async for a in db[ACTIONS].find({"alert_id": alert_id}, {"_id": 0}).sort("at", 1)]
+    trail = [Action(**a) async for a in db[ACTIONS].find(
+        {"alert_id": alert_id, "account_id": doc["account_id"]}, {"_id": 0}).sort("at", 1)]
     now = datetime.now(timezone.utc)
     return EvidencePacket(
         generated_at=now, case_id=f"MT-STR-{now:%Y%m%d}-{alert_id.removeprefix('ALT-')}",

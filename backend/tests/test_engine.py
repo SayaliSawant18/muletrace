@@ -70,6 +70,78 @@ def test_reset_clears_everything(client):
     assert client.get("/stats/basic").json()["simulated_rings"] == 0
 
 
+# ---------- Phase 4/5: triage, blocking, freeze ring, restart consistency ----------
+def _top_alert(client, result):
+    return sorted(_ring_alerts(client, result), key=lambda a: -a["score"])[0]
+
+
+def test_triage_actions_and_blocked_cashout(client):
+    a = _top_alert(client, client.post("/simulate/pass_through").json())
+    aid, acc = a["alert_id"], a["account_id"]
+    assert client.post(f"/alerts/{aid}/action", json={"action": "bogus"}).status_code == 422
+    assert client.post("/alerts/ALT-NOPE/action", json={"action": "hold"}).status_code == 404
+    r = client.post(f"/alerts/{aid}/action", json={"action": "monitor"}).json()
+    assert r["alert"]["status"] == "MONITORING" and r["alert"]["hold_until"] is None
+    assert client.post(f"/accounts/{acc}/attempt-cashout").json()["blocked"] is False
+    r = client.post(f"/alerts/{aid}/action", json={"action": "hold"}).json()
+    assert r["alert"]["status"] == "HELD" and r["alert"]["hold_until"]
+    before = client.get("/metrics").json()["money_protected"]
+    c = client.post(f"/accounts/{acc}/attempt-cashout").json()
+    assert c["blocked"] is True and c["money_protected"] == pytest.approx(before + c["amount"])
+    feed = client.get("/transactions/recent", params={"limit": 50}).json()
+    assert any(t["txn_id"] == c["txn_id"] and t["blocked"] for t in feed)
+    assert client.post(f"/alerts/{aid}/action", json={"action": "escalate"}).json()["alert"]["status"] == "ESCALATED"
+    r = client.post(f"/alerts/{aid}/action", json={"action": "clear"}).json()
+    assert r["alert"]["status"] == "CLEARED" and r["alert"]["score"] == a["score"]
+
+
+def test_freeze_ring_matches_preview_and_logs_once(client):
+    a = _top_alert(client, client.post("/simulate/hub_spoke").json())
+    aid = a["alert_id"]
+    preview = client.get(f"/alerts/{aid}/freeze-preview").json()
+    assert preview["targets"][0] == a["account_id"]
+    r = client.post(f"/alerts/{aid}/action", json={"action": "freeze_ring"}).json()
+    assert r["frozen_accounts"] == preview["targets"]
+    assert r["alert"]["status"] == "FROZEN"
+    trail = client.get(f"/alerts/{aid}").json()["actions"]
+    assert [x["action"] for x in trail].count("FREEZE_RING") == 1
+    assert all(x["account_id"] == a["account_id"] for x in trail)
+    ev = client.get(f"/alerts/{aid}/evidence").json()
+    assert [x["action"] for x in ev["audit_trail"]].count("FREEZE_RING") == 1
+    for acc in r["frozen_accounts"]:
+        assert client.post(f"/accounts/{acc}/attempt-cashout").json()["blocked"] is True
+
+
+async def test_restart_rebuilds_metrics(client):
+    from engine.pipeline import Engine
+
+    for p in ("pass_through", "circular", "hub_spoke"):
+        client.post(f"/simulate/{p}")
+    a = _top_alert(client, client.post("/simulate/pass_through").json())
+    client.post(f"/alerts/{a['alert_id']}/action", json={"action": "hold"})
+    client.post(f"/accounts/{a['account_id']}/attempt-cashout")
+    live = client.get("/metrics").json()
+    fresh = Engine()
+    await fresh.load()  # exactly what startup does after a backend restart
+    assert fresh.events_processed == live["events_processed"] > 0
+    assert len(fresh.ring_accounts) == live["rings_simulated"] == 4
+    assert fresh.money_protected == pytest.approx(live["money_protected"]) and fresh.money_protected > 0
+    assert fresh.comparison() == live["comparison"]
+    assert live["comparison"]["muletrace"]["rings_detected"] >= 3
+
+
+def test_simulation_rejected_when_mule_pool_frozen(client):
+    for _ in range(6):
+        res = client.post("/simulate/hub_spoke")
+        if res.status_code == 409:
+            assert "Reset the demo" in res.json()["detail"]
+            return
+        top = [x for x in _ring_alerts(client, res.json()) if x["status"] != "FROZEN"]
+        if top:
+            client.post(f"/alerts/{max(top, key=lambda x: x['score'])['alert_id']}/action", json={"action": "freeze_ring"})
+    pytest.fail("expected 409 once the mule pool is frozen")
+
+
 # ---------- in-process false-positive safety ----------
 NOW = datetime.now(timezone.utc)
 

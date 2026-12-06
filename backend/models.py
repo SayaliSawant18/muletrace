@@ -58,6 +58,7 @@ class Transaction(BaseModel):
     source: TxnSource = "benign"
     ring_id: Optional[str] = None
     blocked: bool = False
+    seed: bool = False  # historical backfill; not counted as a live event
 
 
 class TransactionView(Transaction):
@@ -181,6 +182,12 @@ class ActionRequest(BaseModel):
 class ActionResult(BaseModel):
     alert: AlertView
     frozen_accounts: list[str] = Field(default_factory=list)
+
+
+class FreezePreview(BaseModel):
+    alert_id: str
+    account_id: str
+    targets: list[str]  # exact accounts Freeze Ring would freeze (focus first)
 
 
 class CashoutResult(BaseModel):
