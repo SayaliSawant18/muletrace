@@ -9,6 +9,8 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
+from fastapi import HTTPException
+
 from db import ACCOUNTS, db
 from engine.pipeline import ingest_transactions
 from models import Transaction
@@ -215,9 +217,18 @@ async def attempt_cashout(account_id: str, lo: float = 15_000, hi: float = 35_00
 _PATTERNS = {"pass_through": _pass_through, "circular": _circular, "hub_spoke": _hub_spoke}
 
 
+_MIN_ACTIVE = {"pass_through": 8, "circular": 5, "hub_spoke": 18}
+
+
 async def simulate(pattern: str) -> dict[str, Any]:
     if pattern == "random":
         pattern = random.choice(list(_PATTERNS))
+    from engine.pipeline import engine  # local import: engine owns live status
+
+    active = sum(1 for m in _cache["mules"]
+                 if engine.graph.accounts.get(m["account_id"], {}).get("status", "active") == "active")
+    if active < _MIN_ACTIVE[pattern]:
+        raise HTTPException(409, f"Only {active} active mule accounts left (frozen/held). Reset the demo to run another ring.")
     ring_id = "RING-" + uuid.uuid4().hex[:6].upper()
     txns = _finalize(_PATTERNS[pattern](), f"sim_{pattern}", ring_id)
     created = await ingest_transactions(txns)

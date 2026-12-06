@@ -102,7 +102,10 @@ export default function Workbench() {
       }
       refreshAll();
     },
-    onError: () => toast.error("Simulation failed"),
+    onError: (e) => {
+      const detail = (e as { body?: { detail?: unknown } }).body?.detail;
+      toast.error(typeof detail === "string" ? detail : "Simulation failed");
+    },
   });
 
   const resetMut = useMutation({

@@ -171,9 +171,12 @@ class Engine:
                     {"account_id": {"$in": ids}, "status": {"$in": ["OPEN", "MONITORING", "HELD", "ESCALATED"]}},
                     {"account_id": 1})}
                 focus_dev = meta.get("device_id")
+                # same phone counts only for a direct counterparty that moved suspicious (non-benign) money
+                direct = {e["target"] if e["source"] == acc else e["source"] for e in sub["edges"]
+                          if acc in (e["source"], e["target"]) and e.get("source_type", "benign") != "benign"}
                 targets = [acc] + [n["id"] for n in sub["nodes"] if n["id"] != acc and (
                     n["tier"] in ("HOLD", "ESCALATE") or n["id"] in open_ids
-                    or (focus_dev and n.get("device_id") == focus_dev))]  # same phone = same ring operator
+                    or (focus_dev and n.get("device_id") == focus_dev and n["id"] in direct))]
                 for aid in targets:
                     await set_state(aid, "FROZEN", "frozen", None, "FREEZE_RING",
                                     note or (f"Frozen as part of ring around {acc}" if aid == acc else f"Linked account {aid} frozen with ring around {acc}"))

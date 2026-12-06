@@ -28,6 +28,22 @@ explanations (no LLM), INR, curated Indian names (simulator/indian_data.py). No 
 - Fonts: Inter + JetBrains Mono via @fontsource (no CDN). Theme tokens in index.css (canvas/panel/elev/line/ink/mute).
 - Simulator picks mule accounts active-first (held/frozen mules last) so repeated rings without reset still score.
 
+## Phase 4 — triage, blocking, analytics
+- POST /api/alerts/{id}/action {action: monitor|hold|escalate|freeze_ring|clear, note?} -> {alert, frozen_accounts}.
+  freeze_ring freezes focus + 2-hop subgraph nodes with tier HOLD/ESCALATE, an open alert, OR same device_id as focus
+  (device rule added so hub-and-spoke rings freeze their shared-phone spokes). Every action logs actor=investigator.
+- Auto-hold only fires on alert creation/escalation (investigator Monitor/Clear isn't overridden).
+- Hold expiry: engine task every 15s + on GET /alerts: HELD->MONITORING (ESCALATED keeps status), hold_until=null,
+  account active, action AUTO_HOLD_EXPIRED.
+- Blocking: outbound from held (until hold_until)/frozen -> blocked=true, saved, not in graph, adds to money_protected.
+  POST /api/accounts/{id}/attempt-cashout (₹15k-35k IMPS, source sim_cashout). Stream: ~10% ticks attempt cash-out from a held/frozen account.
+- Startup rebuild skips blocked txns; money_protected = sum(blocked amounts); hold_until restored into cache; mt_rings_detected re-derived.
+- GET /api/alerts/{id}/evidence -> STR packet (case_id MT-STR-YYYYMMDD-xxxx). Frontend downloads printable HTML or JSON.
+- /api/metrics adds latency_history (last 30) and money_protected. Reset zeroes both.
+- Frontend: view switcher Workbench | Impact & Analytics (recharts bar/donut/area + SLA line), How It Works modal,
+  Protected KPI pill, BLOCKED feed rows, audit trail, Test Outbound Cash-Out (held/frozen focus), inline error + Retry,
+  auto-switch to alert when an inspected account gets one, footer.
+
 ## Alert rules
 - Outbound txns from held (until hold_until) / frozen senders are stored with blocked=true and NOT added to the graph.
 - find_cycles window ends at the newest graph event, so intermediate ring members see the closing hop.
