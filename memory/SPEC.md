@@ -17,6 +17,17 @@ explanations (no LLM), INR, curated Indian names (simulator/indian_data.py). No 
   with a behavioral signal; shared device is not behavioral), explain.py (₹ Indian grouping, sorted by points).
 - routers/: stream.py, simulate.py, data.py, alerts.py, metrics.py.
 
+## Frontend (Phase 3) — Investigator Workbench at `/` (no login)
+- pages/Workbench.tsx + components/workbench/{Header,ControlStrip,AlertList,NetworkGraph,RiskPanel,TxnFeed,primitives}.tsx
+- hooks/useWorkbenchPolling.ts: 1.5s polls of /alerts?limit=200, /metrics, /transactions/recent?limit=15, /stream/status,
+  /dashboard/heartbeat; 3s polls of /alerts/{id} (alert selected) or /accounts/{id}/features (non-alert node) + /accounts/{id}/graph?hops.
+- Simulate (random or dropdown pattern) -> toast -> refetch alerts -> auto-select highest-score alert among accounts_involved.
+- Graph: react-force-graph-2d, signature-memoised graphData (ids/scores/tiers/statuses/edge ids) + node object reuse
+  => no jitter on polls; zoom capped at 3x after fit. Node click selects its alert if any, else features view.
+- Triage buttons are placeholders (toast "Coming in Phase 4").
+- Fonts: Inter + JetBrains Mono via @fontsource (no CDN). Theme tokens in index.css (canvas/panel/elev/line/ink/mute).
+- Simulator picks mule accounts active-first (held/frozen mules last) so repeated rings without reset still score.
+
 ## Alert rules
 - Outbound txns from held (until hold_until) / frozen senders are stored with blocked=true and NOT added to the graph.
 - find_cycles window ends at the newest graph event, so intermediate ring members see the closing hop.

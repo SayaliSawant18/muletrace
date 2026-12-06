@@ -125,11 +125,22 @@ def _finalize(events: list[Event], source: str, ring_id: str) -> list[Txn]:
     ]
 
 
+def _mules() -> list[Acct]:
+    """Mule pool with currently active accounts first (held/frozen senders would just be blocked)."""
+    from engine.pipeline import engine  # local import: engine owns live status
+
+    status = {a: m.get("status", "active") for a, m in engine.graph.accounts.items()}
+    mules = list(_cache["mules"])
+    random.shuffle(mules)
+    return sorted(mules, key=lambda m: status.get(m["account_id"], "active") != "active")
+
+
 def _pass_through() -> list[Event]:
     c = _cache
-    victim, mule = random.choice(c["savings"]), random.choice(c["mules"])
-    others = [m for m in c["mules"] if m is not mule]
-    benefs = random.sample(others, random.randint(4, 5))
+    pool = _mules()
+    victim, mule = random.choice(c["savings"]), pool[0]
+    others = pool[1:]
+    benefs = others[: random.randint(4, 5)]
     amount = round(random.uniform(40000, 60000) / 100) * 100
     ev: list[Event] = [(0.0, victim, mule, amount, random.choice(["IMPS", "UPI"]), None, True)]
 
@@ -154,7 +165,7 @@ def _pass_through() -> list[Event]:
 
 
 def _circular() -> list[Event]:
-    ring = random.sample(_cache["mules"], random.randint(3, 5))
+    ring = _mules()[: random.randint(3, 5)]
     amt, t, ev = float(round(random.uniform(20000, 50000))), 0.0, []
     for i, src in enumerate(ring):
         ev.append((t, src, ring[(i + 1) % len(ring)], round(amt, 2), random.choice(["UPI", "IMPS"]), None, True))
@@ -164,16 +175,17 @@ def _circular() -> list[Event]:
 
 
 def _hub_spoke() -> list[Event]:
-    mules = _cache["mules"]
+    mules = _mules()
     by_dev: dict[str, list[Acct]] = defaultdict(list)
     for m in mules:
         by_dev[m["device_id"]].append(m)
-    shared = [m for m in mules if len(by_dev[m["device_id"]]) > 1]
-    hub = random.choice(shared or mules)
-    others = [m for m in mules if m is not hub]
-    random.shuffle(others)
     n_spokes = random.randint(6, 10)
-    spokes, outs = others[:n_spokes], others[n_spokes : n_spokes + random.randint(5, 7)]
+    senders = mules[: n_spokes + 1]  # active-first: hub + spokes are the accounts that must send
+    shared = [m for m in senders if len(by_dev[m["device_id"]]) > 1]
+    hub = random.choice(shared or senders)
+    spokes = [m for m in senders if m is not hub][:n_spokes]
+    rest = [m for m in mules if m is not hub and m not in spokes]
+    outs = rest[: random.randint(5, 7)]
 
     ev: list[Event] = []
     total_in = 0.0

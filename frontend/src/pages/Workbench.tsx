@@ -32,8 +32,8 @@ export default function Workbench() {
     return () => clearInterval(t);
   }, []);
 
-  const alerts = p.alerts.isError ? [] : (p.alerts.data ?? []);
-  const streaming = !p.stream.isError && !!p.stream.data?.running;
+  const alerts = p.alerts.data ?? []; // keep last good data through a transient poll failure (banner shows)
+  const streaming = !!p.stream.data?.running;
 
   const refreshAll = () => qc.invalidateQueries();
 
@@ -49,15 +49,26 @@ export default function Workbench() {
   });
 
   const simMut = useMutation({
-    mutationFn: (pattern: SimPattern) => apiPost<SimulateResult>(`/simulate/${pattern}`),
-    onSuccess: async (r) => {
+    mutationFn: async (pattern: SimPattern) => ({
+      started: new Date(Date.now() - 2000).toISOString(),
+      result: await apiPost<SimulateResult>(`/simulate/${pattern}`),
+    }),
+    onSuccess: async ({ started, result: r }) => {
       toast.success(`Injected ${PATTERN_LABEL[r.pattern]} (${r.ring_id})`, {
         description: `${r.accounts_involved.length} accounts, ${r.transactions_created} transactions`,
       });
-      const fresh = await qc.fetchQuery({ queryKey: ["alerts"], queryFn: () => apiGet<AlertView[]>("/alerts?limit=200") });
-      const involved = new Set(r.accounts_involved);
-      const best = fresh.filter((a) => involved.has(a.account_id)).sort((a, b) => b.score - a.score)[0];
-      if (best) setSel({ accountId: best.account_id, alertId: best.alert_id });
+      try {
+        // fresh fetch (not a possibly in-flight pre-injection poll); prefer alerts touched by THIS ring
+        const fresh = await apiGet<AlertView[]>("/alerts?limit=200");
+        qc.setQueryData(["alerts"], fresh);
+        const involved = new Set(r.accounts_involved);
+        const ring = fresh.filter((a) => involved.has(a.account_id));
+        const touched = ring.filter((a) => a.updated_at >= started);
+        const best = (touched.length ? touched : ring).sort((a, b) => b.score - a.score)[0];
+        if (best) setSel({ accountId: best.account_id, alertId: best.alert_id });
+      } catch {
+        /* alerts poll will catch up; the injection itself succeeded */
+      }
       refreshAll();
     },
     onError: () => toast.error("Simulation failed"),
@@ -83,7 +94,7 @@ export default function Workbench() {
 
   return (
     <div className="flex h-svh flex-col overflow-hidden bg-canvas text-ink" data-testid="workbench">
-      <Header metrics={p.metrics.isError ? undefined : p.metrics.data} stream={p.stream.isError ? undefined : p.stream.data} />
+      <Header metrics={p.metrics.data} stream={p.stream.data} />
       <ControlStrip
         streaming={streaming}
         busy={{ stream: streamMut.isPending, sim: simMut.isPending, reset: resetMut.isPending }}
@@ -106,7 +117,7 @@ export default function Workbench() {
           now={now}
         />
         <NetworkGraph
-          graph={p.graph.isError ? undefined : p.graph.data}
+          graph={p.graph.data}
           focusId={sel?.accountId ?? null}
           focusName={focusName}
           hops={hops}
@@ -123,7 +134,7 @@ export default function Workbench() {
       </main>
 
       <div className={feedOpen ? "h-[190px] shrink-0" : "shrink-0"}>
-        <TxnFeed txns={p.feed.isError ? [] : (p.feed.data ?? [])} open={feedOpen} onToggle={() => setFeedOpen((o) => !o)} />
+        <TxnFeed txns={p.feed.data ?? []} open={feedOpen} onToggle={() => setFeedOpen((o) => !o)} />
       </div>
       <Toaster position="bottom-right" theme="dark" richColors />
     </div>
