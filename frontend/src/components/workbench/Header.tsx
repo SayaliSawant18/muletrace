@@ -1,10 +1,11 @@
-import { Activity, Gauge, Radar, ShieldAlert } from "lucide-react";
+import { Activity, Gauge, Info, IndianRupee, Radar, ShieldAlert } from "lucide-react";
 import type { Metrics, StreamStatus } from "@/lib/types";
+import { inr } from "@/lib/format";
 import { MuleTraceMark } from "./primitives";
 
 function Kpi({ icon, label, value, testId, dot }: { icon: React.ReactNode; label: string; value: string; testId: string; dot?: string }) {
   return (
-    <div className="flex items-center gap-2 rounded-md border border-line bg-panel px-3 py-1.5">
+    <div className="flex items-center gap-1.5 rounded-md border border-line bg-panel px-2.5 py-1.5 whitespace-nowrap">
       <span className="text-mute">{icon}</span>
       <span className="text-[10px] tracking-[0.12em] text-mute uppercase">{label}</span>
       {dot && <span className="size-1.5 rounded-full" style={{ background: dot }} />}
@@ -15,7 +16,7 @@ function Kpi({ icon, label, value, testId, dot }: { icon: React.ReactNode; label
   );
 }
 
-export default function Header({ metrics, stream }: { metrics?: Metrics; stream?: StreamStatus }) {
+export default function Header({ metrics, stream, onHowItWorks }: { metrics?: Metrics; stream?: StreamStatus; onHowItWorks: () => void }) {
   const lat = metrics?.avg_latency_ms ?? 0;
   const live = !!stream?.running;
   return (
@@ -26,35 +27,45 @@ export default function Header({ metrics, stream }: { metrics?: Metrics; stream?
           <div data-testid="app-title" className="text-[15px] font-semibold tracking-tight text-ink">
             MuleTrace
           </div>
-          <div className="truncate text-[11px] text-mute">Follow the money, not just the transaction</div>
+          <div className="hidden truncate text-[11px] text-mute 2xl:block">Follow the money, not just the transaction</div>
         </div>
       </div>
 
-      <div className="hidden items-center gap-2 lg:flex">
+      <div className="hidden items-center gap-1.5 lg:flex">
         <Kpi icon={<Activity className="size-3.5" />} label="Events" value={(metrics?.events_processed ?? 0).toLocaleString("en-IN")} testId="kpi-events" />
         <Kpi
           icon={<Gauge className="size-3.5" />}
-          label="Avg Latency"
+          label="Latency"
           value={`${lat.toFixed(2)} ms`}
           testId="kpi-latency"
           dot={metrics ? (lat < 50 ? "#22C55E" : "#EF4444") : undefined}
         />
-        <Kpi icon={<ShieldAlert className="size-3.5" />} label="Open Alerts" value={String(metrics?.open_alerts ?? 0)} testId="kpi-open-alerts" />
+        <Kpi icon={<ShieldAlert className="size-3.5" />} label="Open" value={String(metrics?.open_alerts ?? 0)} testId="kpi-open-alerts" />
         <Kpi
           icon={<Radar className="size-3.5" />}
-          label="Rings Caught"
+          label="Rings"
           value={`${metrics?.comparison.muletrace.rings_detected ?? 0} / ${metrics?.rings_simulated ?? 0}`}
           testId="kpi-rings"
         />
+        <Kpi icon={<IndianRupee className="size-3.5" />} label="Protected" value={inr(metrics?.money_protected ?? 0)} testId="kpi-protected" dot={metrics?.money_protected ? "#22C55E" : undefined} />
       </div>
 
-      <div
+      <div className="flex shrink-0 items-center gap-2">
+        <button
+          data-testid="how-it-works-button"
+          onClick={onHowItWorks}
+          className="flex items-center gap-1 rounded-full border border-line px-2.5 py-1 text-[11px] text-mute transition-colors duration-150 hover:text-ink"
+        >
+          <Info className="size-3.5" /> How It Works
+        </button>
+        <div
         data-testid="stream-status-pill"
         className="flex shrink-0 items-center gap-2 rounded-full border px-3 py-1 font-mono text-[11px] font-semibold tracking-wider"
         style={live ? { borderColor: "#22C55E66", color: "#22C55E", background: "#22C55E12" } : { borderColor: "#1F2D4A", color: "#8A99B5" }}
       >
         <span className={`size-2 rounded-full ${live ? "mt-live-dot bg-[#22C55E]" : "bg-[#64748B]"}`} />
         {live ? "STREAM LIVE" : "STREAM PAUSED"}
+      </div>
       </div>
     </header>
   );

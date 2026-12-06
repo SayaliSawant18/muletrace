@@ -17,7 +17,7 @@ from typing import Any, Optional
 from db import ACCOUNTS, ACTIONS, ALERTS, TRANSACTIONS, db
 from engine.explain import explain
 from engine.features import extract
-from engine.graph import TxnGraph
+from engine.graph import TxnGraph, aware
 from engine.scorer import TIER_RANK, score
 from models import Action, Alert, Transaction
 
@@ -28,6 +28,7 @@ HOLD_MINUTES = 15
 TIER_STATUS = {"MONITOR": "MONITORING", "HOLD": "HELD", "ESCALATE": "ESCALATED"}
 MANUAL_FINAL = {"FROZEN", "CLEARED"}
 PRUNE_EVERY_S = 30
+EXPIRY_EVERY_S = 15
 
 
 class Engine:
@@ -36,6 +37,7 @@ class Engine:
         self.queue: asyncio.Queue = asyncio.Queue()
         self.lock = asyncio.Lock()
         self.task: Optional[asyncio.Task] = None
+        self.expiry_task: Optional[asyncio.Task] = None
         self._reset_counters()
 
     def _reset_counters(self) -> None:
@@ -45,6 +47,8 @@ class Engine:
         self.mt_rings_detected: set[str] = set()
         self.static_rings: set[str] = set()
         self.static_flagged: set[str] = set()
+        self.money_protected = 0.0
+        self.event_seq = 0
         self._last_prune = time.monotonic()
 
     # ---------- lifecycle ----------
@@ -54,9 +58,24 @@ class Engine:
         g.set_accounts(await db[ACCOUNTS].find({}, {"_id": 0}).to_list(None))
         since = datetime.now(timezone.utc) - timedelta(hours=24)
         async for t in db[TRANSACTIONS].find({"timestamp": {"$gte": since}}, {"_id": 0}).sort("timestamp", 1):
+            if t.get("blocked"):
+                continue  # blocked money never moved
             g.add_txn(t)
             if t.get("ring_id"):
                 self.ring_accounts[t["ring_id"]].update((t["from_account"], t["to_account"]))
+        # restore live hold expiry times into the account cache
+        async for a in db[ALERTS].find({"hold_until": {"$ne": None}}, {"account_id": 1, "hold_until": 1}):
+            if a["account_id"] in g.accounts:
+                g.accounts[a["account_id"]]["hold_until"] = aware(a["hold_until"])
+        agg = await db[TRANSACTIONS].aggregate(
+            [{"$match": {"blocked": True}}, {"$group": {"_id": None, "s": {"$sum": "$amount"}}}]
+        ).to_list(1)
+        self.money_protected = round(agg[0]["s"], 2) if agg else 0.0
+        # survive restarts: a stored ring counts as caught if a member already sits at HOLD+
+        self.mt_rings_detected = {
+            r for r, members in self.ring_accounts.items()
+            if any(TIER_RANK[g.accounts.get(a, {}).get("tier", "NORMAL")] >= TIER_RANK["HOLD"] for a in members)
+        }
         self.graph = g
         self._drain()  # DB is the source of truth; anything queued before load is already in the graph
 
@@ -69,13 +88,97 @@ class Engine:
         await self.load()
         if self.task is None or self.task.done():
             self.task = asyncio.create_task(self._consume())
+        if self.expiry_task is None or self.expiry_task.done():
+            self.expiry_task = asyncio.create_task(self._expiry_loop())
 
     async def stop(self) -> None:
-        if self.task:
-            self.task.cancel()
-            with suppress(asyncio.CancelledError):
-                await self.task
-            self.task = None
+        for name in ("task", "expiry_task"):
+            t = getattr(self, name)
+            if t:
+                t.cancel()
+                with suppress(asyncio.CancelledError):
+                    await t
+                setattr(self, name, None)
+
+    async def _expiry_loop(self) -> None:
+        while True:
+            await asyncio.sleep(EXPIRY_EVERY_S)
+            try:
+                await self.expire_holds()
+            except Exception:
+                logger.exception("hold expiry failed")
+
+    async def expire_holds(self) -> int:
+        """Release outbound holds whose 15 minutes are up (HELD -> MONITORING; ESCALATED keeps status)."""
+        now = datetime.now(timezone.utc)
+        expired = await db[ALERTS].find(
+            {"status": {"$in": ["HELD", "ESCALATED"]}, "hold_until": {"$ne": None, "$lte": now}}, {"_id": 0}
+        ).to_list(None)
+        for a in expired:
+            acc = a["account_id"]
+            new_status = "MONITORING" if a["status"] == "HELD" else a["status"]
+            await db[ALERTS].update_one(
+                {"alert_id": a["alert_id"]}, {"$set": {"status": new_status, "hold_until": None, "updated_at": now}}
+            )
+            meta = self.graph.accounts.get(acc)
+            if meta is not None and meta.get("status") == "held":
+                meta["status"], meta["hold_until"] = "active", None
+            await db[ACCOUNTS].update_one({"account_id": acc, "status": "held"}, {"$set": {"status": "active"}})
+            await db[ACTIONS].insert_one(Action(alert_id=a["alert_id"], account_id=acc, action="AUTO_HOLD_EXPIRED",
+                                                actor="auto", note="15-minute outbound hold expired", at=now).model_dump())
+        return len(expired)
+
+    async def apply_action(self, alert_id: str, action: str, note: Optional[str]) -> Optional[list[str]]:
+        """Investigator triage. Returns frozen account ids (freeze_ring) or [] ; None if alert missing."""
+        async with self.lock:
+            alert = await db[ALERTS].find_one({"alert_id": alert_id}, {"_id": 0})
+            if not alert:
+                return None
+            now = datetime.now(timezone.utc)
+            acc = alert["account_id"]
+            meta = self.graph.accounts.get(acc, {})
+            hold = now + timedelta(minutes=HOLD_MINUTES)
+            note = note or ""
+            frozen: list[str] = []
+
+            async def set_state(aid: str, alert_status: Optional[str], acct_status: str, hold_until, act: str, n: str):
+                m = self.graph.accounts.get(aid)
+                if m is not None:  # in-memory first so blocking takes effect immediately
+                    m["status"], m["hold_until"] = acct_status, hold_until
+                a_doc = await db[ALERTS].find_one({"account_id": aid}, {"alert_id": 1})
+                if alert_status and a_doc:
+                    await db[ALERTS].update_one({"account_id": aid}, {"$set": {
+                        "status": alert_status, "hold_until": hold_until, "updated_at": now}})
+                await db[ACCOUNTS].update_one({"account_id": aid}, {"$set": {"status": acct_status}})
+                await db[ACTIONS].insert_one(Action(alert_id=a_doc["alert_id"] if a_doc else alert_id, account_id=aid,
+                                                    action=act, actor="investigator", note=n, at=now).model_dump())
+
+            if action == "monitor":
+                await set_state(acc, "MONITORING", "active", None, "MONITOR", note)
+            elif action == "hold":
+                await set_state(acc, "HELD", "held", hold, "HOLD_15M", note or "Outbound debits held for 15 minutes")
+            elif action == "escalate":
+                keep = meta.get("hold_until") if meta.get("status") in ("held", "frozen") else None
+                st = "frozen" if meta.get("status") == "frozen" else "held"
+                await set_state(acc, "ESCALATED", st, None if st == "frozen" else (keep or hold), "ESCALATE",
+                                note or "Escalated to fraud operations")
+            elif action == "clear":
+                await set_state(acc, "CLEARED", "active", None, "CLEAR_FALSE_POSITIVE", note or "Cleared as false positive")
+            elif action == "freeze_ring":
+                sub = self.graph.build_subgraph(acc, hops=2)
+                ids = [n["id"] for n in sub["nodes"]]
+                open_ids = {a["account_id"] async for a in db[ALERTS].find(
+                    {"account_id": {"$in": ids}, "status": {"$in": ["OPEN", "MONITORING", "HELD", "ESCALATED"]}},
+                    {"account_id": 1})}
+                focus_dev = meta.get("device_id")
+                targets = [acc] + [n["id"] for n in sub["nodes"] if n["id"] != acc and (
+                    n["tier"] in ("HOLD", "ESCALATE") or n["id"] in open_ids
+                    or (focus_dev and n.get("device_id") == focus_dev))]  # same phone = same ring operator
+                for aid in targets:
+                    await set_state(aid, "FROZEN", "frozen", None, "FREEZE_RING",
+                                    note or (f"Frozen as part of ring around {acc}" if aid == acc else f"Linked account {aid} frozen with ring around {acc}"))
+                    frozen.append(aid)
+            return frozen
 
     async def reset(self) -> None:
         async with self.lock:
@@ -133,6 +236,7 @@ class Engine:
             self.mt_rings_detected.add(t["ring_id"])
         self.latencies.append((time.perf_counter() - start) * 1000)
         self.events_processed += 1
+        self.event_seq += 1
         if time.monotonic() - self._last_prune > PRUNE_EVERY_S:
             self.graph.prune()
             self._last_prune = time.monotonic()
@@ -189,7 +293,9 @@ class Engine:
                 actions.append(Action(alert_id=alert_id, account_id=acc, action="AUTO_TIER_ESCALATED", actor="auto",
                                       note=f"{existing['tier']} → {tier} ({existing['score']} → {s['score']})", at=now))
 
-        auto_hold = holds and meta.get("status") == "active" and status not in MANUAL_FINAL
+        auto_hold = holds and meta.get("status") == "active" and status not in MANUAL_FINAL and (
+            existing is None or TIER_RANK[tier] > TIER_RANK[existing["tier"]]
+        )  # only on creation / escalation, so an investigator's Monitor decision isn't overridden
         if auto_hold:
             meta["status"] = "held"
             meta["hold_until"] = hold_until
@@ -219,6 +325,11 @@ class Engine:
             await db[ACTIONS].insert_many([a.model_dump() for a in actions])
 
     # ---------- metrics ----------
+    def latency_history(self) -> list[dict[str, Any]]:
+        last = list(self.latencies)[-30:]
+        start = self.event_seq - len(last) + 1
+        return [{"index": start + i, "latency_ms": round(v, 3)} for i, v in enumerate(last)]
+
     def latency_stats(self) -> tuple[float, float]:
         lat = sorted(self.latencies)
         if not lat:
@@ -268,6 +379,7 @@ async def ingest_transactions(txns: list[dict[str, Any]]) -> int:
     for d in docs:
         if _sender_blocked(d["from_account"], now):
             d["blocked"] = True
+            engine.money_protected = round(engine.money_protected + d["amount"], 2)
     await db[TRANSACTIONS].insert_many([dict(d) for d in docs])  # insert_many adds _id to its own copies
     engine.enqueue([d for d in docs if not d["blocked"]])  # blocked money never moved: keep it out of the graph
     return len(docs)

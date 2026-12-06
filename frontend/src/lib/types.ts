@@ -3,7 +3,7 @@
 export type AccountType = "savings" | "current" | "merchant";
 export type Tier = "NORMAL" | "MONITOR" | "HOLD" | "ESCALATE";
 export type Channel = "UPI" | "IMPS" | "NEFT";
-export type TxnSource = "benign" | "sim_pass_through" | "sim_circular" | "sim_hub_spoke";
+export type TxnSource = "benign" | "sim_pass_through" | "sim_circular" | "sim_hub_spoke" | "sim_cashout";
 export type AlertStatus = "OPEN" | "MONITORING" | "HELD" | "ESCALATED" | "FROZEN" | "CLEARED";
 export type Pattern = "pass_through" | "circular" | "hub_spoke";
 
@@ -189,10 +189,47 @@ export interface ComparisonEntry {
   false_positives: number;
 }
 
+export interface LatencyPoint {
+  index: number;
+  latency_ms: number;
+}
+
+export type TriageAction = "monitor" | "hold" | "escalate" | "freeze_ring" | "clear";
+
+export interface ActionResult {
+  alert: AlertView;
+  frozen_accounts: string[];
+}
+
+export interface CashoutResult {
+  txn_id: string;
+  from_account: string;
+  to_account: string;
+  amount: number;
+  blocked: boolean;
+  money_protected: number;
+}
+
+export interface EvidencePacket {
+  generated_at: string;
+  case_id: string;
+  account: AccountPublic;
+  risk_score: number;
+  tier: Tier;
+  status: AlertStatus;
+  patterns: string[];
+  summary: string;
+  reasons: Reason[];
+  features: Features;
+  subgraph: Subgraph;
+  audit_trail: Action[];
+}
+
 export interface Metrics {
   events_processed: number;
   avg_latency_ms: number;
   p95_latency_ms: number;
+  latency_history: LatencyPoint[];
   queue_depth: number;
   graph_edges: number;
   alerts_by_tier: Record<"MONITOR" | "HOLD" | "ESCALATE", number>;

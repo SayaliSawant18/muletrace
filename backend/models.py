@@ -11,7 +11,7 @@ KycLevel = Literal["full", "minimal"]
 AccountStatus = Literal["active", "held", "frozen"]
 Tier = Literal["NORMAL", "MONITOR", "HOLD", "ESCALATE"]
 Channel = Literal["UPI", "IMPS", "NEFT"]
-TxnSource = Literal["benign", "sim_pass_through", "sim_circular", "sim_hub_spoke"]
+TxnSource = Literal["benign", "sim_pass_through", "sim_circular", "sim_hub_spoke", "sim_cashout"]
 AlertStatus = Literal["OPEN", "MONITORING", "HELD", "ESCALATED", "FROZEN", "CLEARED"]
 Pattern = Literal["pass_through", "circular", "hub_spoke"]
 
@@ -168,10 +168,50 @@ class Comparison(BaseModel):
     static_rule: ComparisonEntry
 
 
+class LatencyPoint(BaseModel):
+    index: int
+    latency_ms: float
+
+
+class ActionRequest(BaseModel):
+    action: Literal["monitor", "hold", "escalate", "freeze_ring", "clear"]
+    note: Optional[str] = None
+
+
+class ActionResult(BaseModel):
+    alert: AlertView
+    frozen_accounts: list[str] = Field(default_factory=list)
+
+
+class CashoutResult(BaseModel):
+    txn_id: str
+    from_account: str
+    to_account: str
+    amount: float
+    blocked: bool
+    money_protected: float
+
+
+class EvidencePacket(BaseModel):
+    generated_at: datetime
+    case_id: str
+    account: AccountPublic
+    risk_score: int
+    tier: Tier
+    status: AlertStatus
+    patterns: list[str]
+    summary: str
+    reasons: list[Reason]
+    features: dict[str, Any]
+    subgraph: Subgraph
+    audit_trail: list[Action]
+
+
 class Metrics(BaseModel):
     events_processed: int
     avg_latency_ms: float
     p95_latency_ms: float
+    latency_history: list[LatencyPoint]
     queue_depth: int
     graph_edges: int
     alerts_by_tier: dict[str, int]

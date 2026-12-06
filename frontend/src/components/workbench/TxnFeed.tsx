@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, Radio } from "lucide-react";
+import { ChevronDown, ChevronUp, Radio, ShieldOff } from "lucide-react";
 import type { TransactionView } from "@/lib/types";
 import { SOURCE_TAG, clock, inr } from "@/lib/format";
 import { Chip } from "./primitives";
@@ -59,7 +59,7 @@ export default function TxnFeed({
               {txns.map((t) => {
                 const tag = SOURCE_TAG[t.source];
                 return (
-                  <tr key={t.txn_id} data-testid={`txn-row-${t.txn_id}`} className="border-b border-line/50 transition-colors duration-150 hover:bg-elev">
+                  <tr key={t.txn_id} data-testid={`txn-row-${t.txn_id}`} className={`border-b border-line/50 transition-colors duration-150 hover:bg-elev ${t.blocked ? "bg-[#EF444414]" : ""}`}>
                     <td className="px-3 py-1 font-mono text-mute">{clock(t.timestamp)}</td>
                     <td className="truncate px-2 py-1">
                       <span className="text-ink">{t.from_name}</span> <span className="font-mono text-mute">{t.from_account}</span>
@@ -67,15 +67,18 @@ export default function TxnFeed({
                     <td className="truncate px-2 py-1">
                       <span className="text-ink">{t.to_name}</span> <span className="font-mono text-mute">{t.to_account}</span>
                     </td>
-                    <td className="px-2 py-1 text-right font-mono font-semibold text-ink tabular-nums">
+                    <td className={`px-2 py-1 text-right font-mono font-semibold tabular-nums ${t.blocked ? "text-[#F87171] line-through decoration-[#EF4444]" : "text-ink"}`}>
                       {inr(t.amount)}
-                      {t.blocked && <span className="ml-1 text-[9px] text-[#A855F7]">BLOCKED</span>}
                     </td>
                     <td className="px-2 py-1">
                       <Chip color={CH_COLOR[t.channel]}>{t.channel}</Chip>
                     </td>
                     <td className="px-3 py-1">
-                      <Chip color={tag.color} solid={t.source !== "benign"}>{tag.label}</Chip>
+                      {t.blocked ? (
+                        <Chip color="#EF4444" solid testId={`txn-blocked-${t.txn_id}`}><ShieldOff className="size-3" /> BLOCKED</Chip>
+                      ) : (
+                        <Chip color={tag.color} solid={t.source !== "benign"}>{tag.label}</Chip>
+                      )}
                     </td>
                   </tr>
                 );

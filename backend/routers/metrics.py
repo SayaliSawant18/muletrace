@@ -22,11 +22,12 @@ async def metrics():
         events_processed=engine.events_processed,
         avg_latency_ms=avg,
         p95_latency_ms=p95,
+        latency_history=engine.latency_history(),
         queue_depth=engine.queue.qsize(),
         graph_edges=engine.graph.edge_count,
         alerts_by_tier=by_tier,
         open_alerts=await db[ALERTS].count_documents({"status": {"$in": OPEN_STATUSES}}),
         rings_simulated=len(engine.ring_accounts),
-        money_protected=0.0,
+        money_protected=engine.money_protected,
         comparison=engine.comparison(),
     )

@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from engine.pipeline import ingest_transactions
-from simulator.generator import gen_benign
+from simulator.generator import attempt_cashout, gen_benign
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +65,13 @@ class StreamManager:
                 while len(txns) < target:
                     txns += gen_benign(datetime.now(timezone.utc))
                 self.events_emitted += await ingest_transactions(txns)
+                if random.random() < 0.10:  # organic cash-out attempt from a held/frozen account
+                    from engine.pipeline import engine
+
+                    held = [a for a, m in engine.graph.accounts.items() if m.get("status") in ("held", "frozen")]
+                    if held:
+                        await attempt_cashout(random.choice(held), 2_000, 20_000)
+                        self.events_emitted += 1
             except Exception:  # keep streaming; log the failure
                 logger.exception("stream tick failed")
             await asyncio.sleep(1)

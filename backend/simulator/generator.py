@@ -200,6 +200,18 @@ def _hub_spoke() -> list[Event]:
     return ev
 
 
+async def attempt_cashout(account_id: str, lo: float = 15_000, hi: float = 35_000) -> dict[str, Any]:
+    """Synthetic outbound transfer from account_id to a random external account (goes through ingest)."""
+    from engine.pipeline import engine
+
+    src = engine.graph.accounts[account_id]
+    dst = random.choice([s for s in _cache["savings"] if s["account_id"] != account_id])
+    t = make_txn(src, dst, round(random.uniform(lo, hi) / 100) * 100, "IMPS", datetime.now(timezone.utc),
+                 source="sim_cashout", new_benef=True)
+    await ingest_transactions([t])
+    return t
+
+
 _PATTERNS = {"pass_through": _pass_through, "circular": _circular, "hub_spoke": _hub_spoke}
 
 

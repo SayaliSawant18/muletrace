@@ -24,6 +24,7 @@ export const SOURCE_TAG: Record<TxnSource, { label: string; color: string }> = {
   sim_pass_through: { label: "PASS-THROUGH", color: "#F59E0B" },
   sim_circular: { label: "CIRCULAR", color: "#EF4444" },
   sim_hub_spoke: { label: "HUB-SPOKE", color: "#EF4444" },
+  sim_cashout: { label: "CASH-OUT", color: "#A855F7" },
 };
 
 export function relTime(iso: string, now: number): string {

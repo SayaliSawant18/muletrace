@@ -32,8 +32,12 @@ export default function NetworkGraph({
   hops,
   onHops,
   onNodeClick,
+  error = false,
+  onRetry,
 }: {
   graph?: Subgraph;
+  error?: boolean;
+  onRetry?: () => void;
   focusId: string | null;
   focusName?: string | null;
   hops: 1 | 2;
@@ -237,6 +241,13 @@ export default function NetworkGraph({
               }}
             />
           )
+        )}
+
+        {focusId && error && (
+          <div className="absolute inset-x-0 top-3 z-10 mx-auto w-fit rounded-md border border-[#EF444455] bg-[#1a1220] px-3 py-2 text-[12px] text-ink" data-testid="graph-error">
+            Couldn't load the network for {focusId}.
+            <button data-testid="graph-retry-button" onClick={onRetry} className="ml-2 rounded border border-line bg-elev px-2 py-0.5 text-[11px] hover:bg-panel">Retry</button>
+          </div>
         )}
 
         {focusId && (

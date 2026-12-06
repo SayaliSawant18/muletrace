@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, Loader2, Play, RotateCcw, Square, Zap } from "lucide-react";
+import { BarChart3, ChevronDown, LayoutDashboard, Loader2, Play, RotateCcw, Square, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -35,12 +35,16 @@ export default function ControlStrip({
   onToggleStream,
   onSimulate,
   onReset,
+  view,
+  onView,
 }: {
   streaming: boolean;
   busy: { stream: boolean; sim: boolean; reset: boolean };
   onToggleStream: () => void;
   onSimulate: (p: SimPattern) => void;
   onReset: () => void;
+  view: "workbench" | "impact";
+  onView: (v: "workbench" | "impact") => void;
 }) {
   const [confirm, setConfirm] = useState(false);
   return (
@@ -94,9 +98,19 @@ export default function ControlStrip({
         </DropdownMenu>
       </div>
 
-      <span className="ml-2 hidden text-[11px] text-mute xl:inline">
-        Inject a synthetic mule ring into the live stream and watch the engine catch it.
-      </span>
+      <div className="ml-3 flex rounded-md border border-line bg-panel p-0.5" data-testid="view-switcher">
+        {(["workbench", "impact"] as const).map((v) => (
+          <button
+            key={v}
+            data-testid={`view-${v}-button`}
+            onClick={() => onView(v)}
+            className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-[11px] font-medium transition-colors duration-150 ${view === v ? "bg-elev text-ink" : "text-mute hover:text-ink"}`}
+          >
+            {v === "workbench" ? <LayoutDashboard className="size-3.5" /> : <BarChart3 className="size-3.5" />}
+            {v === "workbench" ? "Workbench" : "Impact & Analytics"}
+          </button>
+        ))}
+      </div>
 
       <Button
         data-testid="reset-demo-button"
