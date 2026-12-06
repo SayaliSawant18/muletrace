@@ -16,19 +16,25 @@ router = APIRouter()
 @router.post("/simulate/{pattern}", response_model=SimulateResult)
 async def simulate_pattern(pattern: Literal["pass_through", "circular", "hub_spoke", "random"]):
     result = await simulate(pattern)
-    await flush_queue(timeout=1.0)  # alerts are ready when the response returns
+    await flush_queue()  # alerts are ready when the response returns
     return result
 
 
 @router.post("/demo/reset", response_model=ResetResult)
 async def demo_reset():
     stopped = await stream.stop("stopped by demo reset")
-    alerts = await db[ALERTS].delete_many({})
-    actions = await db[ACTIONS].delete_many({})
-    # back to the seeded baseline: removes simulated rings, live stream traffic and blocked attempts
-    txns = await db[TRANSACTIONS].delete_many({"seed": {"$ne": True}})
-    accts = await db[ACCOUNTS].update_many({}, {"$set": {"status": "active", "risk_score": 0, "tier": "NORMAL"}})
-    await engine.reset()  # rebuild graph from remaining benign txns; clear latency/detection/static counters
+
+    async def purge():
+        # runs under engine.lock after the queue is drained, so no in-flight worker can re-write a stale alert
+        alerts = await db[ALERTS].delete_many({})
+        actions = await db[ACTIONS].delete_many({})
+        # back to the seeded baseline: removes simulated rings, live stream traffic and blocked attempts
+        txns = await db[TRANSACTIONS].delete_many({"seed": {"$ne": True}})
+        accts = await db[ACCOUNTS].update_many({}, {"$set": {"status": "active", "risk_score": 0, "tier": "NORMAL"}})
+        return alerts, actions, txns, accts
+
+    # then rebuild graph from remaining benign txns; clear latency/detection/static counters
+    alerts, actions, txns, accts = await engine.reset(purge)
     return ResetResult(
         alerts_deleted=alerts.deleted_count,
         actions_deleted=actions.deleted_count,
