@@ -188,18 +188,16 @@ export default function Workbench() {
 
   return (
     <div className="flex h-svh flex-col overflow-hidden bg-canvas text-ink" data-testid="workbench">
-      <Header metrics={p.metrics.data} stream={p.stream.data} onHowItWorks={() => setHowOpen(true)} />
+      <Header metrics={p.metrics.data} stream={p.stream.data} onHowItWorks={() => setHowOpen(true)} view={view} onView={setView} />
       <ControlStrip
         streaming={streaming}
         busy={{ stream: streamMut.isPending, sim: simMut.isPending, reset: resetMut.isPending }}
         onToggleStream={() => streamMut.mutate()}
         onSimulate={(pt) => simMut.mutate(pt)}
         onReset={() => resetMut.mutate()}
-        view={view}
-        onView={setView}
       />
       {p.offline && (
-        <div data-testid="reconnecting-banner" className="flex h-7 shrink-0 items-center justify-center gap-2 border-b border-[#F59E0B44] bg-[#F59E0B12] text-[11px] text-[#F59E0B]">
+        <div data-testid="reconnecting-banner" role="status" aria-live="polite" className="flex h-7 shrink-0 items-center justify-center gap-2 border-b border-line bg-[#F59E0B]/[0.07] text-[12px] text-[#FBBF24]">
           <WifiOff className="size-3.5" /> Reconnecting to engine…
         </div>
       )}
@@ -249,11 +247,12 @@ export default function Workbench() {
           </div>
         </>
       )}
-      <footer className="flex h-6 shrink-0 items-center justify-center border-t border-line bg-[#0B1120] text-[10px] tracking-wide text-mute" data-testid="app-footer">
-        Built with Emergent AI · Builders' Sprint 2026 · Team Fantastic Four
+      <footer className="flex h-6 shrink-0 items-center justify-between border-t border-line bg-canvas px-4 text-[11px] text-faint" data-testid="app-footer">
+        <span>Follow the money, not just the transaction</span>
+        <span>Built with Emergent AI · Builders' Sprint 2026 · Team Fantastic Four</span>
       </footer>
       <HowItWorks open={howOpen} onOpenChange={setHowOpen} />
-      <Toaster position="bottom-right" theme="dark" richColors />
+      <Toaster position="bottom-right" theme="dark" richColors closeButton={false} toastOptions={{ style: { fontFamily: "inherit" } }} />
     </div>
   );
 }
